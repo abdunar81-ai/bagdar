@@ -395,10 +395,12 @@ textarea, input, select { font-size: max(16px, 1em); }
   /* The chat covers the camera: its buttons would peek out under the top bar. */
   body.sheet-full .cam-controls { opacity: 0; pointer-events: none; }
   body.voice .chat { overflow-y: auto; }
+  /* Scrolling the messages stays inside them: it never moves the sheet or the page. */
+  .messages { overscroll-behavior: contain; }
 
   .sheet-handle {
     display: flex; justify-content: center; align-items: center; flex: none;
-    width: 100%; height: 26px; margin-bottom: -4px; padding: 0;
+    width: 100%; height: 34px; margin: -6px 0 -6px; padding: 0; /* a bigger target for a thumb */
     border: none; background: none; cursor: grab; touch-action: none;
   }
   .sheet-handle span { width: 44px; height: 5px; border-radius: 3px; background: var(--hair); }
