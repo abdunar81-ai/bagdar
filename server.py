@@ -841,9 +841,6 @@ class Handler(BaseHTTPRequestHandler):
         if not self.is_admin():
             return self.err(401, "login required")
 
-        if p == "/admin/api/ai-budget" and method == "GET":
-            return self.send_json(ai_budget())
-
         if p == "/admin/api/requests" and method == "GET":
             with db() as c:
                 rs = c.execute(

@@ -325,22 +325,6 @@ $('#incall-mute').onclick = () => setMuted(!A.muted);
 $('#incall-speaker').onclick = () => setLoud(!A.loudWanted);
 $('#incall-end').onclick = () => finishCall('Қоңырау аяқталды');
 
-/* The AI's spending cap: spent so far, and until when it may answer. */
-async function loadBudget() {
-  try {
-    const b = await api('GET', '/admin/api/ai-budget');
-    const el = $('#ai-budget');
-    const until = new Date(b.end * 1000);
-    const date = `${until.getDate()} ${MONTHS[until.getMonth()]}`;
-    const money = `$${b.spent.toFixed(2)} / $${b.budget.toFixed(0)}`;
-    const stopped = { spent: 'ЖИ тоқтады: шек бітті', expired: 'ЖИ тоқтады: мерзімі бітті', not_started: 'ЖИ әлі басталмаған' }[b.reason];
-    el.textContent = stopped ? `${stopped} · ${money}` : `ЖИ: ${money} · ${date} дейін`;
-    el.classList.toggle('stopped', !!stopped);
-    el.hidden = false;
-  } catch { /* the list still works without it */ }
-}
-loadBudget();
-setInterval(loadBudget, 60000);
 
 loadList();
 loadCalls();
