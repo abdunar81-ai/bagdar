@@ -88,7 +88,7 @@ function pickVoice(lang) {
   const voices = (window.speechSynthesis && speechSynthesis.getVoices()) || [];
   return voices.find((v) => v.lang.toLowerCase().startsWith(lang)) || null;
 }
-function speak(text) {
+function speak(text, remember = true) {
   if (!window.speechSynthesis || !text) return;
   speechSynthesis.cancel();
   const kazakh = /[әғқңөұүһі]/i.test(text);
@@ -97,7 +97,7 @@ function speak(text) {
   if (v) { u.voice = v; u.lang = v.lang; } else { u.lang = kazakh ? 'kk-KZ' : 'ru-RU'; }
   u.rate = 0.95;
   speechSynthesis.speak(u);
-  S.lastSpoken = text;
+  if (remember) S.lastSpoken = text; // «Қайталау» repeats answers, not what the screen reader read
 }
 if (window.speechSynthesis) speechSynthesis.onvoiceschanged = () => {};
 
@@ -535,7 +535,9 @@ function setVoiceMode(on, intro) {
   $('#mode-lbl').textContent = on ? 'Мәтін' : 'Дауыс';
   $('#mode-btn').setAttribute('aria-label', on ? 'Қалыпты режимге оралу' : 'Дауыстық режим');
   if (on && intro) {
-    const t = 'Дауыстық режим қосулы. Экранның ортасындағы үлкен ашық жасыл батырманы басып, сөйлеңіз. Біткен соң қайта басыңыз, хабарлама жіберіледі. Жауапты дауыстап оқимын.';
+    const t = 'Дауыстық режим қосулы. Экранды бір рет түртсеңіз, не екенін оқимын. Екі рет түртсеңіз, басылады. '
+      + 'Оңға не солға сырғытсаңыз, келесі батырмаға өтемін. Сөйлеу үшін ортадағы үлкен батырманы екі рет түртіңіз, '
+      + 'біткен соң тағы екі рет түртіңіз, хабарлама жіберіледі. Жауапты дауыстап оқимын.';
     setVoiceText(t);
     speak(t);
     $('#v-talk').focus();
