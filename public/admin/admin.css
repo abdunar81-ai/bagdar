@@ -233,3 +233,8 @@ body.calm .a-item .d { justify-self: end; }
 /* request count next to the title */
 body.calm .count { background: var(--soft); border-radius: 999px; padding: 1px 9px; font-size: 13px; }
 body.calm .filters { gap: 6px; }
+
+/* The AI spending cap in the header */
+.chip.budget { cursor: default; font-variant-numeric: tabular-nums; }
+.chip.budget.stopped { border-color: var(--red, #b3402a); color: var(--red, #b3402a); }
+@media (max-width: 640px) { .chip.budget { display: none; } }

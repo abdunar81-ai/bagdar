@@ -21,6 +21,7 @@ import traceback
 import urllib.error
 import urllib.request
 import uuid
+from datetime import datetime, timedelta, timezone
 
 import nav
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -57,6 +58,23 @@ GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
 CLAUDE_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
 CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", "claude-haiku-5-5")
 AI_PRIMARY = os.environ.get("AI_PRIMARY", "gemini").lower()
+
+# AI spending cap: the AI answers only between AI_BUDGET_START and AI_BUDGET_START + AI_BUDGET_DAYS,
+# and only until AI_BUDGET_USD is spent; then it stops (people get the "a person will answer" reply)
+# even if money is left. Cost is counted from each answer's token usage, at these prices (USD per
+# 1M tokens). Gemini 2.5 Flash paid tier: input 0.30 (audio 1.00), output 2.50.
+AI_BUDGET_USD = float(os.environ.get("AI_BUDGET_USD", "5"))
+AI_BUDGET_START = os.environ.get("AI_BUDGET_START", "")  # YYYY-MM-DD, Kazakhstan time; empty = first use
+AI_BUDGET_DAYS = int(os.environ.get("AI_BUDGET_DAYS", "30"))
+PRICES = {
+    "gemini": {"in": float(os.environ.get("GEMINI_PRICE_IN", "0.30")),
+               "audio": float(os.environ.get("GEMINI_PRICE_AUDIO_IN", "1.00")),
+               "out": float(os.environ.get("GEMINI_PRICE_OUT", "2.50"))},
+    "claude": {"in": float(os.environ.get("CLAUDE_PRICE_IN", "1.00")),
+               "audio": 0.0,
+               "out": float(os.environ.get("CLAUDE_PRICE_OUT", "5.00"))},
+}
+KZ = timezone(timedelta(hours=5))
 
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "")
 if not ADMIN_PASSWORD:
@@ -126,6 +144,18 @@ def init_db():
               answer TEXT,
               voice_mode INTEGER NOT NULL DEFAULT 0
             );
+            CREATE TABLE IF NOT EXISTS ai_usage(
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              ts REAL NOT NULL,
+              req INTEGER,
+              provider TEXT NOT NULL,
+              model TEXT,
+              in_tokens INTEGER NOT NULL DEFAULT 0,
+              audio_tokens INTEGER NOT NULL DEFAULT 0,
+              out_tokens INTEGER NOT NULL DEFAULT 0,
+              cost REAL NOT NULL DEFAULT 0
+            );
+            CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT);
             """
         )
 
@@ -243,7 +273,53 @@ def post_json(url, body, headers, timeout=45):
         raise RuntimeError(f"HTTP {e.code}: {detail}") from None
 
 
-def call_gemini(turns, system):
+# ---------------------------------------------------------------- AI spending cap
+
+def budget_window():
+    """(start, end) as timestamps. The start is AI_BUDGET_START, or else the first time the AI was
+    allowed to answer (kept in the database, so a restart does not move it)."""
+    if AI_BUDGET_START:
+        start = datetime.strptime(AI_BUDGET_START, "%Y-%m-%d").replace(tzinfo=KZ).timestamp()
+    else:
+        with db() as c:
+            row = c.execute("SELECT v FROM settings WHERE k='ai_budget_start'").fetchone()
+            if row:
+                start = float(row["v"])
+            else:
+                start = time.time()
+                c.execute("INSERT INTO settings(k, v) VALUES('ai_budget_start', ?)", (str(start),))
+    return start, start + AI_BUDGET_DAYS * 86400
+
+
+def ai_budget():
+    """What has been spent in the window, and whether the AI may still answer."""
+    start, end = budget_window()
+    with db() as c:
+        spent = c.execute("SELECT COALESCE(SUM(cost), 0) AS s FROM ai_usage WHERE ts >= ?", (start,)).fetchone()["s"]
+    now = time.time()
+    if now < start:
+        reason = "not_started"
+    elif now >= end:
+        reason = "expired"
+    elif spent >= AI_BUDGET_USD:
+        reason = "spent"
+    else:
+        reason = None
+    return {"spent": round(spent, 4), "budget": AI_BUDGET_USD, "start": start, "end": end,
+            "allowed": reason is None, "reason": reason}
+
+
+def record_usage(req_id, provider, model, in_tokens, audio_tokens, out_tokens):
+    p = PRICES[provider]
+    cost = ((in_tokens - audio_tokens) * p["in"] + audio_tokens * p["audio"] + out_tokens * p["out"]) / 1_000_000
+    with db() as c:
+        c.execute(
+            "INSERT INTO ai_usage(ts, req, provider, model, in_tokens, audio_tokens, out_tokens, cost) VALUES(?,?,?,?,?,?,?,?)",
+            (time.time(), req_id, provider, model, in_tokens, audio_tokens, out_tokens, cost),
+        )
+
+
+def call_gemini(turns, system, req_id=None):
     contents = []
     for t in turns:
         parts = []
@@ -263,11 +339,15 @@ def call_gemini(turns, system):
     }
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent"
     r = post_json(url, body, {"x-goog-api-key": GEMINI_KEY})
+    u = r.get("usageMetadata") or {}
+    audio = sum(d.get("tokenCount", 0) for d in u.get("promptTokensDetails", []) if d.get("modality") == "AUDIO")
+    record_usage(req_id, "gemini", GEMINI_MODEL, u.get("promptTokenCount", 0), audio,
+                 u.get("candidatesTokenCount", 0) + u.get("thoughtsTokenCount", 0))
     parts = r["candidates"][0]["content"].get("parts", [])
     return "".join(p.get("text", "") for p in parts).strip()
 
 
-def call_claude(turns, system):
+def call_claude(turns, system, req_id=None):
     msgs = []
     for t in turns:
         content = []
@@ -285,6 +365,8 @@ def call_claude(turns, system):
         body,
         {"x-api-key": CLAUDE_KEY, "anthropic-version": "2023-06-01"},
     )
+    u = r.get("usage") or {}
+    record_usage(req_id, "claude", CLAUDE_MODEL, u.get("input_tokens", 0), 0, u.get("output_tokens", 0))
     return "".join(b.get("text", "") for b in r.get("content", []) if b.get("type") == "text").strip()
 
 
@@ -359,12 +441,17 @@ def ai_reply(req_id):
         if last_kind == "voice":
             order = ["gemini"]  # only Gemini can listen to audio
         text, provider = None, "demo"
+        budget = ai_budget()
+        if not budget["allowed"]:
+            # Over the cap or past its end date: no AI call; the usual "we got it" reply goes out.
+            print(f"[ai] budget closed ({budget['reason']}, ${budget['spent']:.2f} of ${budget['budget']:.2f})", flush=True)
+            order = []
         for p in order:
             key = GEMINI_KEY if p == "gemini" else CLAUDE_KEY
             if not key:
                 continue
             try:
-                text = (call_gemini if p == "gemini" else call_claude)(turns, system)
+                text = (call_gemini if p == "gemini" else call_claude)(turns, system, req_id)
                 if text:
                     provider = p
                     break
@@ -699,6 +786,9 @@ class Handler(BaseHTTPRequestHandler):
 
         if not self.is_admin():
             return self.err(401, "login required")
+
+        if p == "/admin/api/ai-budget" and method == "GET":
+            return self.send_json(ai_budget())
 
         if p == "/admin/api/requests" and method == "GET":
             with db() as c:
