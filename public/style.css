@@ -359,3 +359,44 @@ body.nav-open { overflow: hidden; }
 @media (min-width: 820px) {
   .nav-ui { left: 50%; right: auto; width: 440px; transform: translateX(-50%); }
 }
+
+/* ---------- phones: camera full screen, chat as a sheet over it ---------- */
+/* No pull-to-refresh or rubber-band scrolling of the page itself (the chat still scrolls). */
+html, body { overscroll-behavior: none; }
+/* No double-tap zoom. */
+body { touch-action: manipulation; }
+/* iOS zooms into a field with text under 16px. */
+textarea, input, select { font-size: max(16px, 1em); }
+
+.sheet-handle { display: none; }
+
+@media (max-width: 819px) {
+  html, body { overflow: hidden; }
+  .layout { padding: 0; gap: 0; }
+  .topbar { position: fixed; top: 0; left: 0; right: 0; z-index: 3; }
+  .camera, body.voice .camera { position: fixed; inset: 0; height: auto; min-height: 0; border-radius: 0; z-index: 0; }
+  .cam-controls { bottom: calc(var(--sheet-h, 32dvh) + var(--kb, 0px) + 16px); transition: bottom .25s ease; }
+  .cam-off { padding-bottom: calc(var(--sheet-h, 32dvh) + 100px); }
+
+  .chat {
+    position: fixed; left: 0; right: 0; bottom: var(--kb, 0px); z-index: 2;
+    height: var(--sheet-h, 32dvh);
+    background: var(--bg); border-top: 2px solid var(--ink); border-radius: 16px 16px 0 0;
+    padding: 0 12px 12px; gap: 8px;
+    box-shadow: 0 -8px 28px rgba(0,0,0,.28);
+    transition: height .25s ease;
+  }
+  .chat.dragging { transition: none; }
+  body.sheet-dragging .cam-controls { transition: none; }
+  /* The chat covers the camera: its buttons would peek out under the top bar. */
+  body.sheet-full .cam-controls { opacity: 0; pointer-events: none; }
+  body.voice .chat { overflow-y: auto; }
+
+  .sheet-handle {
+    display: flex; justify-content: center; align-items: center; flex: none;
+    width: 100%; height: 26px; margin-bottom: -4px; padding: 0;
+    border: none; background: none; cursor: grab; touch-action: none;
+  }
+  .sheet-handle span { width: 44px; height: 5px; border-radius: 3px; background: var(--hair); }
+  .sheet-handle:focus-visible span { background: var(--ink); }
+}

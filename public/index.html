@@ -2,7 +2,8 @@
 <html lang="kk">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- No zoom on phones: no pinch, no jump when a field is tapped (iOS). -->
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
 <title>Бағдар — көмек және жол көрсету</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -85,6 +86,8 @@
     </section>
 
     <section class="chat" aria-label="Чат">
+      <!-- Phones: the chat is a sheet over the camera; swipe or tap this to pull it up or down. -->
+      <button type="button" id="sheet-handle" class="sheet-handle" aria-expanded="false" aria-label="Чатты ашу"><span aria-hidden="true"></span></button>
       <!-- voice mode panel -->
       <div id="voice-panel" class="voice-panel" hidden>
         <div id="v-last" class="v-last" aria-live="assertive">Дауыстық режим қосулы. Үлкен батырманы басып, сөйлеңіз.</div>
@@ -161,5 +164,6 @@
 
 <script src="/app.js"></script>
 <script src="/nav.js"></script>
+<script src="/sheet.js"></script>
 </body>
 </html>
