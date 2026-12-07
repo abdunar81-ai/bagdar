@@ -310,9 +310,30 @@ function clearMessages() {
   addBubble({ who: 'ai', text: GREETING, local: true });
 }
 
+/* A call in the history: '<outcome> [seconds]' from the server. */
+function callLine(text) {
+  const [outcome, secs] = String(text || '').split(' ');
+  const n = Number(secs) || 0;
+  if (outcome === 'answered') return { icon: 'phone', text: `Қоңырау · ${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}` };
+  if (outcome === 'missed') return { icon: 'phone-missed', text: 'Қоңырауға ешкім жауап бермеді' };
+  if (outcome === 'declined') return { icon: 'phone-missed', text: 'Әкімші бос емес еді' };
+  return { icon: 'phone-off', text: 'Қоңырау тоқтатылды' };
+}
+
 function addBubble(m) {
   const box = $('#messages');
   if (m.id && box.querySelector(`[data-mid="${m.id}"]`)) return null;
+  if (m.who === 'call') {
+    const c = callLine(m.text);
+    const el = document.createElement('div');
+    el.className = 'msg call';
+    el.dataset.mid = m.id;
+    el.innerHTML = `<span class="call-line">${icon(c.icon)}<span></span><time>${m.ts ? fmtTime(m.ts) : ''}</time></span>`;
+    el.querySelector('.call-line span').textContent = c.text;
+    box.append(el);
+    box.scrollTop = box.scrollHeight;
+    return el;
+  }
   const mine = m.who === 'client';
   const el = document.createElement('div');
   el.className = `msg ${mine ? 'me' : 'them'} ${m.who === 'admin' ? 'admin' : ''}`;
@@ -432,7 +453,7 @@ async function poll() {
     let replied = null;
     for (const m of d.messages) {
       S.lastId = Math.max(S.lastId, m.id);
-      if (addBubble(m) && m.who !== 'client') replied = m;
+      if (addBubble(m) && m.who !== 'client' && m.who !== 'call') replied = m;
     }
     if (replied) {
       S.waitingReply = false;
@@ -488,7 +509,7 @@ async function openDrawer() {
       const li = document.createElement('li');
       const b = document.createElement('button');
       if (r.id === S.reqId) b.className = 'current';
-      const preview = r.first_text || (r.kind === 'voice' ? 'Дауыстық хабарлама' : r.kind === 'photo' ? 'Сурет' : '');
+      const preview = r.first_text || (r.kind === 'voice' ? 'Дауыстық хабарлама' : r.kind === 'photo' ? 'Сурет' : r.kind === 'call' ? callLine(r.last && r.last.text).text : '');
       b.innerHTML = `<span class="req-top"><span>Өтініш №${r.id}</span><span class="req-date">${fmtDate(r.created)}</span></span>
         <span class="req-text"></span><span class="badge ${r.status}">${icon(STATUS_ICON[r.status] || 'clock')}${STATUS[r.status] || r.status}</span>`;
       b.querySelector('.req-text').textContent = preview;
@@ -524,7 +545,63 @@ function setVoiceMode(on, intro) {
 }
 
 /* ---------------------------------------------------------------- call (WebRTC) */
-const Call = { pc: null, id: null, timer: null, ring: null, started: 0, mic: null };
+const Call = { pc: null, id: null, timer: null, ring: null, started: 0, mic: null, muted: false, loud: null };
+
+/* Phone buttons. Mute switches the microphone off. Speaker makes the other side louder
+   (a browser cannot choose between the ear speaker and the loudspeaker, so it raises the
+   volume instead). The keypad plays the key tones and shows the keys to the admin. */
+function setMuted(on) {
+  Call.muted = on;
+  if (Call.mic) Call.mic.getAudioTracks().forEach((t) => (t.enabled = !on));
+  $('#call-mute').setAttribute('aria-pressed', String(on));
+}
+function setLoud(on) {
+  const el = $('#remote');
+  if (Call.loud) { try { Call.loud.src.disconnect(); Call.loud.gain.disconnect(); } catch { /* gone */ } Call.loud = null; }
+  el.muted = false;
+  $('#call-speaker').setAttribute('aria-pressed', String(on));
+  if (!on || !el.srcObject) { $('#call-speaker').dataset.want = on ? '1' : ''; return; }
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    audioCtx.resume();
+    const src = audioCtx.createMediaStreamSource(el.srcObject);
+    const gain = audioCtx.createGain();
+    gain.gain.value = 3;
+    src.connect(gain).connect(audioCtx.destination);
+    el.muted = true; // the louder copy plays instead
+    Call.loud = { src, gain };
+    $('#call-speaker').dataset.want = '1';
+  } catch { $('#call-speaker').setAttribute('aria-pressed', 'false'); }
+}
+const DTMF = { 1: [697, 1209], 2: [697, 1336], 3: [697, 1477], 4: [770, 1209], 5: [770, 1336], 6: [770, 1477],
+  7: [852, 1209], 8: [852, 1336], 9: [852, 1477], '*': [941, 1209], 0: [941, 1336], '#': [941, 1477] };
+function keyTone(k) {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const t0 = audioCtx.currentTime;
+    const g = audioCtx.createGain();
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(0.12, t0 + 0.01);
+    g.gain.setValueAtTime(0.12, t0 + 0.14);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.18);
+    g.connect(audioCtx.destination);
+    for (const f of DTMF[k]) { const o = audioCtx.createOscillator(); o.frequency.value = f; o.connect(g); o.start(t0); o.stop(t0 + 0.2); }
+  } catch { /* no sound */ }
+}
+function pressKey(k) {
+  keyTone(k);
+  buzz(15);
+  const d = $('#call-digits');
+  d.textContent = (d.textContent + k).slice(-24);
+  if (Call.id) api('POST', `/api/calls/${Call.id}/key`, { key: k }).catch(() => {});
+}
+function resetCallTools() {
+  setMuted(false);
+  setLoud(false);
+  $('#call-pad').hidden = true;
+  $('#call-keys').setAttribute('aria-pressed', 'false');
+  $('#call-digits').textContent = '';
+}
 
 function waitIce(pc) {
   return new Promise((res) => {
@@ -548,12 +625,18 @@ async function startCall() {
   }
   callUi('Қоңырау шалынып жатыр…', 'Әкімші жауап бергенше күтіңіз');
   $('#call-time').hidden = true;
+  resetCallTools();
+  $('#call').classList.remove('over');
   $('#call-end').focus();
   try {
     Call.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
     Call.pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
     Call.mic.getTracks().forEach((t) => Call.pc.addTrack(t, Call.mic));
-    Call.pc.ontrack = (e) => { $('#remote').srcObject = e.streams[0]; };
+    if (Call.muted) setMuted(true); // pressed while the microphone was still opening
+    Call.pc.ontrack = (e) => {
+      $('#remote').srcObject = e.streams[0];
+      if ($('#call-speaker').dataset.want) setLoud(true);
+    };
     Call.pc.onconnectionstatechange = () => {
       if (['failed', 'disconnected'].includes(Call.pc && Call.pc.connectionState)) {
         endCall('Байланыс үзілді', 'Интернет әлсіз болуы мүмкін. Қайта қоңырау шалып көріңіз немесе чатқа жазыңыз.');
@@ -563,6 +646,12 @@ async function startCall() {
     await waitIce(Call.pc);
     const r = await api('POST', '/api/calls', { offer: Call.pc.localDescription.sdp, req: S.reqId, voice_mode: S.voice });
     Call.id = r.id;
+    // The call is kept in a request's history; a call before any message starts one.
+    if (r.req && r.req !== S.reqId) {
+      S.reqId = r.req;
+      store.set('cc_req', String(r.req));
+      clearMessages();
+    }
     Call.ring = setInterval(() => beep(440, 400), 2500);
     beep(440, 400);
     Call.timer = setInterval(pollCall, 1500);
@@ -599,7 +688,10 @@ function endCall(title, sub) {
   if (Call.id) api('POST', `/api/calls/${Call.id}/end`).catch(() => {});
   if (Call.pc) { try { Call.pc.close(); } catch { /* ignore */ } }
   if (Call.mic) Call.mic.getTracks().forEach((t) => t.stop());
+  setLoud(false);
   Object.assign(Call, { pc: null, id: null, started: 0, mic: null });
+  $('#call').classList.add('over');
+  setTimeout(poll, 600); // the call's line in the history
   if (title) {
     callUi(title, sub);
     $('#call-time').hidden = true;
@@ -739,6 +831,14 @@ $('#new-req').onclick = () => {
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#drawer').hidden) closeDrawer(); });
 
 $('#call-btn').onclick = startCall;
+$('#call-mute').onclick = () => setMuted(!Call.muted);
+$('#call-speaker').onclick = () => setLoud($('#call-speaker').getAttribute('aria-pressed') !== 'true');
+$('#call-keys').onclick = () => {
+  const show = $('#call-pad').hidden;
+  $('#call-pad').hidden = !show;
+  $('#call-keys').setAttribute('aria-pressed', String(show));
+};
+for (const b of document.querySelectorAll('#call-pad [data-key]')) b.onclick = () => pressKey(b.dataset.key);
 $('#call-end').onclick = () => endCall('Қоңырау аяқталды', 'Чатта жазысуды жалғастыра аласыз.');
 
 window.addEventListener('online', () => { if (S.outbox.length) deliver(S.outbox[0]); });

@@ -71,6 +71,11 @@
   <h2 id="incall-title">Клиентпен сөйлесіп жатырсыз</h2>
   <p id="incall-sub"></p>
   <p id="incall-time" class="call-time">0:00</p>
+  <p id="incall-digits" class="call-digits" aria-live="polite" hidden></p>
+  <div class="call-tools">
+    <button type="button" id="incall-mute" class="call-tool" aria-pressed="false"><span class="ring"><svg class="i" aria-hidden="true"><use href="/icons.svg#mic-off"/></svg></span><span class="lbl">Үнсіз</span></button>
+    <button type="button" id="incall-speaker" class="call-tool" aria-pressed="false" aria-label="Динамик: дауысты қаттырақ ету"><span class="ring"><svg class="i" aria-hidden="true"><use href="/icons.svg#speaker"/></svg></span><span class="lbl">Динамик</span></button>
+  </div>
   <button id="incall-end" class="btn danger big"><svg class="i" aria-hidden="true"><use href="/icons.svg#phone-off"/></svg>Аяқтау</button>
   <audio id="a-remote" autoplay></audio>
 </div>

@@ -226,6 +226,33 @@ body.voice .chat { overflow-y: auto; }
 .call-screen p { margin: 0; color: var(--muted); max-width: 340px; }
 .call-time { font: 700 24px var(--display) !important; color: var(--ink) !important; font-variant-numeric: tabular-nums; }
 .call-screen .btn { max-width: 320px; margin-top: 18px; }
+/* Phone buttons on the call screen: mute, speaker, keypad. */
+.call-screen { overflow-y: auto; }
+.call-tools { display: flex; gap: 26px; justify-content: center; margin-top: 18px; }
+.call-tool { width: 76px; }
+.call-tool { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 0; border: 0; background: none; color: var(--ink); font: 600 13px/1.2 var(--font); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.call-tool .ring { width: 64px; height: 64px; border-radius: 50%; border: 2px solid var(--ink); background: var(--bg); display: flex; align-items: center; justify-content: center; transition: background .15s, color .15s, transform .1s; }
+.call-tool .ring .i { width: 26px; height: 26px; }
+.call-tool[aria-pressed="true"] .ring { background: var(--ink); color: #fff; }
+.call-tool:active .ring { transform: scale(.94); }
+.call-pad { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.call-digits { min-height: 32px; font: 700 26px var(--display) !important; color: var(--ink) !important; letter-spacing: .08em; font-variant-numeric: tabular-nums; }
+.keypad { display: grid; grid-template-columns: repeat(3, 68px); gap: 12px 24px; justify-content: center; }
+.keypad button { width: 68px; height: 68px; border-radius: 50%; border: 2px solid var(--ink); background: var(--bg); color: var(--ink); display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.keypad button:active { background: var(--lime); }
+.keypad b { font: 700 26px var(--display); }
+.keypad small { min-height: 10px; margin-top: 3px; font: 600 9px var(--font); letter-spacing: .12em; color: var(--muted); }
+/* With the keypad open the picture at the top makes room for it. */
+.call-screen:has(.call-pad:not([hidden])) .call-avatar { display: none; }
+.call-screen:has(.call-pad:not([hidden])) h2 { font-size: 20px; }
+/* After the call: only the result and the end of the screen. */
+.call-screen.over .call-tools, .call-screen.over .call-pad { display: none; }
+
+/* A call in the history. */
+.msg.call { align-self: center; align-items: center; max-width: 94%; }
+.call-line { display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px; border: 1.5px solid var(--hair); border-radius: 999px; background: var(--soft); color: var(--muted); font: 600 13px/1.3 var(--font); }
+.call-line .i { width: 16px; height: 16px; flex: none; }
+.call-line time { font-weight: 500; opacity: .85; }
 
 .toast {
   position: fixed; left: 50%; bottom: calc(90px + env(safe-area-inset-bottom)); transform: translateX(-50%);

@@ -12,8 +12,18 @@ async function api(method, url, body) {
 }
 
 const icon = (name, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="/icons.svg#${name}"/></svg>`;
-const KIND = { voice: icon('mic'), photo: icon('gallery'), text: icon('message') };
-const KIND_WORD = { voice: 'дауыстық', photo: 'сурет', text: 'жазбаша' };
+const KIND = { voice: icon('mic'), photo: icon('gallery'), text: icon('message'), call: icon('phone') };
+const KIND_WORD = { voice: 'дауыстық', photo: 'сурет', text: 'жазбаша', call: 'қоңырау' };
+
+/* A call in a request's history: '<outcome> [seconds]' from the server. */
+function callLine(text) {
+  const [outcome, secs] = String(text || '').split(' ');
+  const n = Number(secs) || 0;
+  if (outcome === 'answered') return { icon: 'phone', text: `Қоңырау болды · ${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}` };
+  if (outcome === 'missed') return { icon: 'phone-missed', text: 'Жауапсыз қоңырау: 60 секундта ешкім алмады' };
+  if (outcome === 'declined') return { icon: 'phone-missed', text: 'Қоңырау қабылданбады' };
+  return { icon: 'phone-off', text: 'Клиент жауап күтпей тоқтатты' };
+}
 const MONTHS = ['қаңтар', 'ақпан', 'наурыз', 'сәуір', 'мамыр', 'маусым', 'шілде', 'тамыз', 'қыркүйек', 'қазан', 'қараша', 'желтоқсан'];
 const longDate = (ts) => { const d = new Date(ts * 1000); return `${d.getDate()} ${MONTHS[d.getMonth()]}, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 const STATUS_WORD = { new: 'Жауапсыз', ai_answered: 'ЖИ жауап берді', admin_answered: 'Сіз жауап бердіңіз' };
@@ -70,8 +80,9 @@ function renderList() {
     const li = document.createElement('li');
     const b = document.createElement('button');
     b.className = 'a-item' + (r.id === A.sel ? ' sel' : '') + (!r.admin_seen && r.id !== A.sel ? ' unseen' : '');
-    const lastText = r.last ? (r.last.text || (r.last.voice ? 'Дауыстық хабарлама' : r.last.photo ? 'Сурет' : '')) : '';
-    const who = r.last && r.last.who === 'ai' ? icon('ai') : r.last && r.last.who === 'admin' ? icon('admin') : '';
+    const lastText = !r.last ? '' : r.last.who === 'call' ? callLine(r.last.text).text
+      : (r.last.text || (r.last.voice ? 'Дауыстық хабарлама' : r.last.photo ? 'Сурет' : ''));
+    const who = !r.last ? '' : r.last.who === 'ai' ? icon('ai') : r.last.who === 'admin' ? icon('admin') : r.last.who === 'call' ? icon(callLine(r.last.text).icon) : '';
     b.innerHTML = `<span class="kind" aria-hidden="true">${KIND[r.kind]}</span>
       <span class="t">№${r.id} · ${KIND_WORD[r.kind]} ${r.voice_mode ? `<span class="vm">${icon('voice-mode')}<span>дауыстық режим</span></span>` : ''}</span>
       <span class="d" title="${STATUS_WORD[r.status] || ''}">${STATUS[r.status] || ''}<span>${fmt(r.updated)}</span></span>
@@ -122,6 +133,14 @@ async function loadConv(scroll) {
   } catch { /* retry */ }
 }
 function renderMsg(m) {
+  if (m.who === 'call') {
+    const c = callLine(m.text);
+    const el = document.createElement('div');
+    el.className = 'msg call';
+    el.innerHTML = `<span class="call-line">${icon(c.icon)}<span></span><time>${new Date(m.ts * 1000).toLocaleTimeString('kk-KZ', { hour: '2-digit', minute: '2-digit' })}</time></span>`;
+    el.querySelector('.call-line span').textContent = c.text;
+    return el;
+  }
   const el = document.createElement('div');
   el.className = `msg ${m.who}`;
   const who = document.createElement('div');
@@ -181,6 +200,7 @@ async function loadCalls() {
     if (A.callId) {
       const mine = d.calls.find((c) => c.id === A.callId);
       if (!mine) finishCall('Клиент қоңырауды аяқтады');
+      else if (mine.digits) { $('#incall-digits').hidden = false; $('#incall-digits').textContent = `Клиент басқан пернелер: ${mine.digits}`; }
     }
   } catch { /* retry */ }
 }
@@ -200,7 +220,7 @@ async function answerCall(c) {
   }
   A.pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
   A.mic.getTracks().forEach((t) => A.pc.addTrack(t, A.mic));
-  A.pc.ontrack = (e) => { $('#a-remote').srcObject = e.streams[0]; };
+  A.pc.ontrack = (e) => { $('#a-remote').srcObject = e.streams[0]; if (A.loudWanted) setLoud(true); };
   A.pc.onconnectionstatechange = () => { if (A.pc && A.pc.connectionState === 'failed') finishCall('Байланыс үзілді'); };
   await A.pc.setRemoteDescription({ type: 'offer', sdp: c.offer });
   await A.pc.setLocalDescription(await A.pc.createAnswer());
@@ -226,7 +246,12 @@ function finishCall(msg) {
   if (A.callId) api('POST', `/admin/api/calls/${A.callId}/end`).catch(() => {});
   if (A.pc) { try { A.pc.close(); } catch { /* ignore */ } }
   if (A.mic) A.mic.getTracks().forEach((t) => t.stop());
+  setLoud(false);
+  setMuted(false);
+  $('#incall-digits').hidden = true;
+  $('#incall-digits').textContent = '';
   Object.assign(A, { callId: null, pc: null, mic: null, started: 0 });
+  if (A.sel) setTimeout(() => loadConv(false), 800); // the call's line in the history
   $('#incall').hidden = true;
   if (msg) toast(msg);
 }
@@ -272,6 +297,32 @@ $('#sound').onclick = () => {
   $('#sound').innerHTML = A.sound ? `${icon('bell')}<span class="lbl">Дыбыс қосулы</span>` : `${icon('bell-off')}<span class="lbl">Дыбыс өшірулі</span>`;
 };
 $('#logout').onclick = async () => { await api('POST', '/admin/api/logout'); location.href = '/admin/login.html'; };
+/* Phone buttons: mute the microphone; Speaker makes the client louder. */
+function setMuted(on) {
+  A.muted = on;
+  if (A.mic) A.mic.getAudioTracks().forEach((t) => (t.enabled = !on));
+  $('#incall-mute').setAttribute('aria-pressed', String(on));
+}
+function setLoud(on) {
+  const el = $('#a-remote');
+  if (A.loud) { try { A.loud.src.disconnect(); A.loud.gain.disconnect(); } catch { /* gone */ } A.loud = null; }
+  el.muted = false;
+  A.loudWanted = on;
+  $('#incall-speaker').setAttribute('aria-pressed', String(on));
+  if (!on || !el.srcObject) return;
+  try {
+    ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
+    ctx.resume();
+    const src = ctx.createMediaStreamSource(el.srcObject);
+    const gain = ctx.createGain();
+    gain.gain.value = 3;
+    src.connect(gain).connect(ctx.destination);
+    el.muted = true;
+    A.loud = { src, gain };
+  } catch { $('#incall-speaker').setAttribute('aria-pressed', 'false'); }
+}
+$('#incall-mute').onclick = () => setMuted(!A.muted);
+$('#incall-speaker').onclick = () => setLoud(!A.loudWanted);
 $('#incall-end').onclick = () => finishCall('Қоңырау аяқталды');
 
 /* The AI's spending cap: spent so far, and until when it may answer. */

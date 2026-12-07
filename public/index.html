@@ -144,6 +144,16 @@
   <h2 id="call-title">Қоңырау шалынып жатыр…</h2>
   <p id="call-sub">Әкімші жауап бергенше күтіңіз</p>
   <p id="call-time" class="call-time" hidden>0:00</p>
+  <!-- Like a phone: mute, speaker, keypad. The keys pressed are shown to the admin. -->
+  <div id="call-pad" class="call-pad" hidden>
+    <p id="call-digits" class="call-digits" aria-live="polite"></p>
+    <div class="keypad" role="group" aria-label="Пернетақта"><button type="button" data-key="1" aria-label="1"><b>1</b><small></small></button><button type="button" data-key="2" aria-label="2"><b>2</b><small>ABC</small></button><button type="button" data-key="3" aria-label="3"><b>3</b><small>DEF</small></button><button type="button" data-key="4" aria-label="4"><b>4</b><small>GHI</small></button><button type="button" data-key="5" aria-label="5"><b>5</b><small>JKL</small></button><button type="button" data-key="6" aria-label="6"><b>6</b><small>MNO</small></button><button type="button" data-key="7" aria-label="7"><b>7</b><small>PQRS</small></button><button type="button" data-key="8" aria-label="8"><b>8</b><small>TUV</small></button><button type="button" data-key="9" aria-label="9"><b>9</b><small>WXYZ</small></button><button type="button" data-key="*" aria-label="*"><b>*</b><small></small></button><button type="button" data-key="0" aria-label="0"><b>0</b><small>+</small></button><button type="button" data-key="#" aria-label="#"><b>#</b><small></small></button></div>
+  </div>
+  <div class="call-tools">
+    <button type="button" id="call-mute" class="call-tool" aria-pressed="false"><span class="ring"><svg class="i" aria-hidden="true"><use href="/icons.svg#mic-off"/></svg></span><span class="lbl">Үнсіз</span></button>
+    <button type="button" id="call-speaker" class="call-tool" aria-pressed="false" aria-label="Динамик: дауысты қаттырақ ету"><span class="ring"><svg class="i" aria-hidden="true"><use href="/icons.svg#speaker"/></svg></span><span class="lbl">Динамик</span></button>
+    <button type="button" id="call-keys" class="call-tool" aria-pressed="false" aria-controls="call-pad"><span class="ring"><svg class="i" aria-hidden="true"><use href="/icons.svg#keypad"/></svg></span><span class="lbl">Пернелер</span></button>
+  </div>
   <button id="call-end" class="btn danger big"><svg class="i" aria-hidden="true"><use href="/icons.svg#phone-off"/></svg>Аяқтау</button>
   <audio id="remote" autoplay></audio>
 </div>

@@ -238,3 +238,9 @@ body.calm .filters { gap: 6px; }
 .chip.budget { cursor: default; font-variant-numeric: tabular-nums; }
 .chip.budget.stopped { border-color: var(--red, #b3402a); color: var(--red, #b3402a); }
 @media (max-width: 640px) { .chip.budget { display: none; } }
+
+/* Calls in a request's history sit in the middle; the call screen's buttons in the paper theme. */
+.a-msgs .msg.call { align-self: center; align-items: center; }
+body.calm .call-tool .ring, body.calm .keypad button { border: 1.5px solid var(--hair); background: var(--bg); box-shadow: var(--shadow); }
+body.calm .call-tool[aria-pressed="true"] .ring { background: var(--ink); border-color: var(--ink); color: #fff; }
+body.calm .call-digits { font: 600 18px var(--font) !important; color: var(--acc-ink) !important; letter-spacing: .04em; }

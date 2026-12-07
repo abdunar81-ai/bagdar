@@ -165,6 +165,12 @@ def migrate():
         cols = [x["name"] for x in c.execute("PRAGMA table_info(messages)").fetchall()]
         if "nav" not in cols:
             c.execute("ALTER TABLE messages ADD COLUMN nav TEXT")
+        # Calls: when the admin picked up (for the length), and the keys the client pressed.
+        ccols = [x["name"] for x in c.execute("PRAGMA table_info(calls)").fetchall()]
+        if "answered" not in ccols:
+            c.execute("ALTER TABLE calls ADD COLUMN answered REAL")
+        if "digits" not in ccols:
+            c.execute("ALTER TABLE calls ADD COLUMN digits TEXT NOT NULL DEFAULT ''")
 
 
 def row(r):
@@ -231,6 +237,8 @@ def build_turns(req_id):
     turns = []
     last_kind = "text"
     for m in msgs[-30:]:
+        if m["who"] == "call":
+            continue  # a call in the history is not part of the written conversation
         role = "user" if m["who"] == "client" else "assistant"
         items = []
         if m["who"] == "admin" and m["text"]:
@@ -518,16 +526,43 @@ def summarize(r, c):
     ).fetchone()
     d = row(r)
     d["kind"] = "voice" if kinds["v"] else ("photo" if kinds["p"] else "text")
+    if not first and last and last["who"] == "call":
+        d["kind"] = "call"  # only a call so far
     d["first_text"] = (first["text"] or "") if first else ""
     d["last"] = row(last)
     return d
 
 
+def close_call(c, call, status):
+    """End a ringing or active call once, and write it into its request's history as a
+    message with who='call' and text '<outcome> [seconds]':
+    answered (with its length), missed, declined, cancelled (the client hung up first)."""
+    if not call or call["status"] not in ("ringing", "active"):
+        return
+    now = time.time()
+    if status == "ended" and call["answered"]:
+        outcome = f"answered {int(now - call['answered'])}"
+    elif status == "ended":
+        outcome = "cancelled"
+    else:
+        outcome = status  # missed or declined
+    c.execute("UPDATE calls SET status=? WHERE id=?", (status, call["id"]))
+    if not call["req"]:
+        return
+    c.execute("INSERT INTO messages(req, who, text, ts) VALUES(?,?,?,?)", (call["req"], "call", outcome, now))
+    if outcome.startswith("answered"):
+        c.execute(
+            "UPDATE requests SET updated=?, status=CASE WHEN status='new' OR status='ai_answered' "
+            "THEN 'admin_answered' ELSE status END WHERE id=?", (now, call["req"]))
+    else:
+        c.execute("UPDATE requests SET updated=?, admin_seen=0 WHERE id=?", (now, call["req"]))
+
+
 def expire_calls(c):
-    c.execute(
-        "UPDATE calls SET status='missed' WHERE status='ringing' AND created < ?",
-        (time.time() - CALL_RING_SECONDS,),
-    )
+    for call in c.execute(
+        "SELECT * FROM calls WHERE status='ringing' AND created < ?", (time.time() - CALL_RING_SECONDS,)
+    ).fetchall():
+        close_call(c, call, "missed")
 
 
 def coord(v):
@@ -729,18 +764,29 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(offer, str) or len(offer) > 20000:
                 return self.err(400, "bad offer")
             req_id = b.get("req")
+            voice_mode = 1 if b.get("voice_mode") else 0
             with db() as c:
                 if req_id:
                     ok = c.execute("SELECT 1 FROM requests WHERE id=? AND client=?", (req_id, cid)).fetchone()
                     req_id = req_id if ok else None
-                c.execute("UPDATE calls SET status='ended' WHERE client=? AND status IN ('ringing','active')", (cid,))
+                if not req_id:
+                    # A call before any message: it starts a request, so it shows in the history.
+                    now = time.time()
+                    req_id = c.execute(
+                        "INSERT INTO requests(client, created, updated, voice_mode) VALUES(?,?,?,?)",
+                        (cid, now, now, voice_mode),
+                    ).lastrowid
+                for old in c.execute(
+                    "SELECT * FROM calls WHERE client=? AND status IN ('ringing','active')", (cid,)
+                ).fetchall():
+                    close_call(c, old, "ended")
                 cur = c.execute(
                     "INSERT INTO calls(client, req, created, status, offer, voice_mode) VALUES(?,?,?,?,?,?)",
-                    (cid, req_id, time.time(), "ringing", offer, 1 if b.get("voice_mode") else 0),
+                    (cid, req_id, time.time(), "ringing", offer, voice_mode),
                 )
-                return self.send_json({"id": cur.lastrowid})
+                return self.send_json({"id": cur.lastrowid, "req": req_id})
 
-        m = re.match(r"^/api/calls/(\d+)(/end)?$", p)
+        m = re.match(r"^/api/calls/(\d+)(/end|/key)?$", p)
         if m:
             call_id = int(m.group(1))
             with db() as c:
@@ -748,8 +794,16 @@ class Handler(BaseHTTPRequestHandler):
                 call = c.execute("SELECT * FROM calls WHERE id=? AND client=?", (call_id, cid)).fetchone()
                 if not call:
                     return self.err(404, "not found")
-                if m.group(2) and method == "POST":
-                    c.execute("UPDATE calls SET status='ended' WHERE id=?", (call_id,))
+                if m.group(2) == "/end" and method == "POST":
+                    close_call(c, call, "ended")
+                    return self.send_json({"ok": True})
+                if m.group(2) == "/key" and method == "POST":
+                    # The phone keypad: the keys are shown to the admin during the call.
+                    key = str(self.body().get("key", ""))
+                    if len(key) != 1 or key not in "0123456789*#":
+                        return self.err(400, "bad key")
+                    if call["status"] in ("ringing", "active"):
+                        c.execute("UPDATE calls SET digits=substr(digits || ?, -40) WHERE id=?", (key, call_id))
                     return self.send_json({"ok": True})
                 return self.send_json({"status": call["status"], "answer": call["answer"]})
 
@@ -836,7 +890,7 @@ class Handler(BaseHTTPRequestHandler):
             with db() as c:
                 expire_calls(c)
                 calls = c.execute(
-                    "SELECT id, client, req, created, status, offer, voice_mode FROM calls "
+                    "SELECT id, client, req, created, status, offer, voice_mode, digits FROM calls "
                     "WHERE status IN ('ringing','active') ORDER BY id"
                 ).fetchall()
                 return self.send_json({"calls": [row(x) for x in calls], "now": time.time()})
@@ -854,12 +908,11 @@ class Handler(BaseHTTPRequestHandler):
                         return self.err(409, "call is no longer ringing")
                     if not isinstance(answer, str) or len(answer) > 20000:
                         return self.err(400, "bad answer")
-                    c.execute("UPDATE calls SET status='active', answer=? WHERE id=?", (answer, call_id))
-                else:
                     c.execute(
-                        "UPDATE calls SET status=? WHERE id=?",
-                        ("declined" if action == "decline" else "ended", call_id),
+                        "UPDATE calls SET status='active', answer=?, answered=? WHERE id=?", (answer, time.time(), call_id)
                     )
+                else:
+                    close_call(c, call, "declined" if action == "decline" else "ended")
             return self.send_json({"ok": True})
 
         m = re.match(r"^/admin/api/calls/(\d+)$", p)
