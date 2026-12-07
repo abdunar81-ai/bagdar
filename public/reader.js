@@ -15,7 +15,7 @@
 
   const css = document.createElement('style');
   css.textContent = `
-    .sr-cur { outline: 5px solid #ffd400 !important; outline-offset: 3px !important; border-radius: 10px;
+    .sr-cur { outline: 5px solid #ffd400 !important; outline-offset: 3px !important;
       box-shadow: 0 0 0 9px rgba(0,0,0,.55) !important; position: relative; z-index: 5; }`;
   document.head.append(css);
 
@@ -60,6 +60,7 @@
 
   function say(text) {
     if (typeof Rec !== 'undefined' && Rec.active) return; // never speak into a recording
+    if (typeof Live !== 'undefined' && Live.on) return; // nor into a live conversation
     if (typeof speak === 'function') speak(text, false);
   }
   function mark(el, read = true) {

@@ -192,6 +192,9 @@ body.voice .chat { overflow-y: auto; }
 .v-row .btn { flex: 1; }
 .v-chat { width: 100%; }
 .v-chat[aria-pressed="true"] { background: var(--ink); color: #fff; }
+.v-talk.live { background: var(--ink); color: #fff; animation: pulse 1.6s infinite; }
+.v-talk.live.speaking { background: var(--lime); color: var(--ink); }
+.v-chat:disabled { opacity: .45; }
 .v-talk.waiting { background: var(--soft); animation: none; }
 .v-talk.speaking { background: var(--lime); animation: pulse 1.6s infinite; }
 

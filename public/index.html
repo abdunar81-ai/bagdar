@@ -33,7 +33,7 @@
     </ul>
     <button id="allow" class="btn primary big">Рұқсат беру</button>
     <button id="voice-start" class="btn big">
-      <svg class="i" aria-hidden="true"><use href="/icons.svg#voice-mode"/></svg>
+      <svg class="i" aria-hidden="true"><use href="/icons.svg#eye-off"/></svg>
       <span>Дауыстық режим<small>Көру қиын болса</small></span>
     </button>
     <button id="skip" class="link">Рұқсатсыз жалғастыру</button>
@@ -65,7 +65,7 @@
     </button>
     <div class="topbar-right">
       <button id="mode-btn" class="chip" aria-pressed="false" aria-label="Дауыстық режим">
-        <svg class="i" aria-hidden="true"><use href="/icons.svg#voice-mode"/></svg><span class="lbl" id="mode-lbl">Дауыс</span>
+        <svg class="i" aria-hidden="true"><use href="/icons.svg#eye-off"/></svg><span class="lbl" id="mode-lbl">Дауыс</span>
       </button>
       <button id="call-btn" class="chip call" aria-label="Адаммен сөйлесу, қоңырау шалу">
         <span class="live-dot" aria-hidden="true"></span><span class="lbl">Қоңырау</span>
@@ -107,6 +107,8 @@
           <button id="v-repeat" class="btn big"><svg class="i" aria-hidden="true"><use href="/icons.svg#repeat"/></svg>Қайталау</button>
         </div>
         <!-- Hands-free: it listens, sends when the person stops talking, reads the answer, listens again. -->
+        <!-- Live: Gemini listens and speaks directly, like a phone call with the AI. -->
+        <button id="v-live" class="btn big v-chat" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="/icons.svg#headset"/></svg><span id="v-live-lbl">Тікелей сөйлесу</span></button>
         <button id="v-chat" class="btn big v-chat" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="/icons.svg#wave"/></svg><span id="v-chat-lbl">Қолсыз сөйлесу</span></button>
       </div>
 
@@ -185,6 +187,7 @@
 <script src="/app.js"></script>
 <script src="/nav.js"></script>
 <script src="/sheet.js"></script>
+<script src="/live.js"></script>
 <script src="/reader.js"></script>
 </body>
 </html>

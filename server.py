@@ -74,6 +74,14 @@ PRICES = {
                "audio": 0.0,
                "out": float(os.environ.get("CLAUDE_PRICE_OUT", "5.00"))},
 }
+# Live conversation (voice mode's second button): Gemini Live speaks and listens directly.
+LIVE_MODEL = os.environ.get("GEMINI_LIVE_MODEL", "gemini-4-live")
+LIVE_VOICE = os.environ.get("GEMINI_LIVE_VOICE", "Kore")
+LIVE_MINUTES = int(os.environ.get("LIVE_MAX_MINUTES", "10"))  # one conversation at most this long
+PRICES["gemini-live"] = {"in": float(os.environ.get("LIVE_PRICE_IN", "0.75")),
+                         "audio": float(os.environ.get("LIVE_PRICE_AUDIO_IN", "3.00")),
+                         "out": float(os.environ.get("LIVE_PRICE_OUT", "12.00"))}
+LIVE_STARTS = {}  # client or '*' -> recent start times, to stop anyone opening conversations in a loop
 KZ = timezone(timedelta(hours=5))
 
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "")
@@ -351,6 +359,59 @@ def usage_report():
     latest = [dict(r) for r in rows[-25:]][::-1]
     return {"budget": b, "total": total, "days": sorted(days.values(), key=lambda d: d["day"], reverse=True),
             "models": sorted(models.values(), key=lambda m: -m["cost"]), "latest": latest, "now": time.time()}
+
+
+def live_prompt():
+    """The usual instructions, without the written [ЖОЛ: ...] mark: in a live conversation it would be read aloud."""
+    lines = [l for l in load_prompt().splitlines() if "ЖОЛ" not in l]
+    return "\n".join(lines) + (
+        "\n\nСен адаммен дауыспен, тікелей сөйлесіп тұрсың. Қысқа, түсінікті сөйлемдермен жауап бер, тізімсіз. "
+        "Адам қай тілде сөйлесе, сол тілде жауап бер (қазақша немесе орысша). "
+        "Жол керек болса, ең жақын орынның түрін атап, сөйлесу біткен соң чатта «Жол көрсету» батырмасы шығатынын айт."
+    )
+
+
+def live_allowed(cid):
+    now = time.time()
+    for k, limit in ((cid, 8), ("*", 60)):  # per person and for everyone, per hour
+        recent = [t for t in LIVE_STARTS.get(k, []) if now - t < 3600]
+        if len(recent) >= limit:
+            return False
+        LIVE_STARTS[k] = recent
+    for k in (cid, "*"):
+        LIVE_STARTS[k].append(now)
+    return True
+
+
+def live_token():
+    """A one-use pass for one live conversation. The key stays here; the settings and
+    instructions are locked into the pass, so the phone cannot change them."""
+    now = datetime.now(timezone.utc)
+    iso = lambda d: d.strftime("%Y-%m-%dT%H:%M:%SZ")
+    body = {
+        "uses": 1,
+        "expireTime": iso(now + timedelta(minutes=LIVE_MINUTES)),
+        "newSessionExpireTime": iso(now + timedelta(minutes=1)),
+        "bidiGenerateContentSetup": {
+            "model": "models/" + LIVE_MODEL,
+            "generationConfig": {
+                "responseModalities": ["AUDIO"],
+                "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": LIVE_VOICE}}},
+            },
+            "systemInstruction": {"parts": [{"text": live_prompt()}]},
+            "inputAudioTranscription": {},
+            "outputAudioTranscription": {},
+            "contextWindowCompression": {"slidingWindow": {}},
+        },
+    }
+    req = urllib.request.Request(
+        "https://generativelanguage.googleapis.com/v1beta/auth_tokens",
+        data=json.dumps(body).encode(),
+        headers={"x-goog-api-key": GEMINI_KEY, "content-type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return json.loads(r.read().decode())["name"]
 
 
 def record_usage(req_id, provider, model, in_tokens, audio_tokens, out_tokens):
@@ -755,6 +816,75 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 print(f"[nav] route failed: {e}", flush=True)
                 return self.err(502, "route service unavailable")
+
+        if p == "/api/live/start" and method == "POST":
+            b = self.body()
+            if not GEMINI_KEY:
+                return self.err(503, "live off")
+            if not ai_budget()["allowed"]:
+                return self.err(403, "ai off")
+            if not live_allowed(cid):
+                return self.err(429, "too many")
+            req_id = b.get("req")
+            with db() as c:
+                ok = req_id and c.execute("SELECT 1 FROM requests WHERE id=? AND client=?", (req_id, cid)).fetchone()
+                if not ok:
+                    now = time.time()
+                    req_id = c.execute(
+                        "INSERT INTO requests(client, created, updated, voice_mode) VALUES(?,?,?,?)",
+                        (cid, now, now, 1 if b.get("voice_mode") else 0),
+                    ).lastrowid
+            try:
+                token = live_token()
+            except Exception as e:
+                print(f"[live] token failed: {e}", flush=True)
+                return self.err(502, "live unavailable")
+            return self.send_json({"token": token, "model": LIVE_MODEL, "req": req_id, "max_seconds": LIVE_MINUTES * 60})
+
+        if p == "/api/live/usage" and method == "POST":
+            # What Google reported for the conversation (new tokens since the last report).
+            b = self.body()
+            nums = [b.get(k, 0) for k in ("in", "audio", "out")]
+            if not all(isinstance(n, int) and 0 <= n <= 2_000_000 for n in nums):
+                return self.err(400, "bad usage")
+            with db() as c:
+                ok = c.execute("SELECT 1 FROM requests WHERE id=? AND client=?", (b.get("req"), cid)).fetchone()
+            if not ok:
+                return self.err(404, "not found")
+            if any(nums):
+                record_usage(b["req"], "gemini-live", LIVE_MODEL, max(nums[0], nums[1]), nums[1], nums[2])
+            return self.send_json({"ok": True, "allowed": ai_budget()["allowed"]})
+
+        if p == "/api/live/end" and method == "POST":
+            # The conversation, as words, into the request's history (so the admin can read it).
+            b = self.body()
+            lines = b.get("lines") or []
+            if not isinstance(lines, list) or len(lines) > 400:
+                return self.err(400, "bad lines")
+            req_id = b.get("req")
+            with db() as c:
+                r = c.execute("SELECT * FROM requests WHERE id=? AND client=?", (req_id, cid)).fetchone()
+                if not r:
+                    return self.err(404, "not found")
+                now = time.time()
+                last_client = ""
+                for i, ln in enumerate(lines):
+                    who = ln.get("who") if isinstance(ln, dict) else None
+                    text = str(ln.get("text") or "").strip()[:MAX_TEXT] if isinstance(ln, dict) else ""
+                    if who not in ("client", "ai") or not text:
+                        continue
+                    nav_q = nav.nav_intent(last_client) if who == "ai" and last_client else None
+                    if who == "client":
+                        last_client = text
+                    c.execute(
+                        "INSERT INTO messages(req, who, text, provider, ts, nav) VALUES(?,?,?,?,?,?)",
+                        (req_id, who, text, "live" if who == "ai" else None, now + i * 0.001, nav_q),
+                    )
+                c.execute(
+                    "UPDATE requests SET updated=?, admin_seen=0, status=CASE WHEN status='new' THEN 'ai_answered' ELSE status END WHERE id=?",
+                    (now, req_id),
+                )
+            return self.send_json({"ok": True})
 
         if p == "/api/requests" and method == "GET":
             with db() as c:
