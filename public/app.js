@@ -106,19 +106,34 @@ function showCamOff(text) {
   $('#cam-off-text').textContent = text || 'Камера өшірулі';
   $('#cam-off').hidden = false;
 }
+/* Taken from NurEdu's camera: the sensor's own picture, uncropped and unscaled
+   (sharper photos), and a new <video> for every stream, because iOS keeps a reused
+   one at its first stream's size and the picture shrank after a flip. */
+const camConstraints = () => ({ facingMode: S.facing, width: { ideal: 1920 }, resizeMode: 'none' });
+function showStream(stream) {
+  const old = $('#video');
+  const v = old.cloneNode(false);
+  old.replaceWith(v);
+  v.srcObject = stream;
+  v.classList.toggle('mirror', S.facing === 'user'); // the front camera reads like a mirror
+  v.play().catch(() => {});
+  $('#cam-off').hidden = true;
+}
+function stopCamera() {
+  if (S.stream) S.stream.getTracks().forEach((t) => t.stop());
+  S.stream = null;
+  const v = $('#video');
+  if (v) v.srcObject = null;
+}
 async function startCamera() {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     showCamOff('Бұл браузерде камера жұмыс істемейді. Галереядан сурет таңдауға болады.');
     return false;
   }
   try {
-    if (S.stream) S.stream.getTracks().forEach((t) => t.stop());
-    S.stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: S.facing, width: { ideal: 1280 }, height: { ideal: 960 } },
-      audio: false,
-    });
-    $('#video').srcObject = S.stream;
-    $('#cam-off').hidden = true;
+    stopCamera();
+    S.stream = await navigator.mediaDevices.getUserMedia({ video: camConstraints(), audio: false });
+    showStream(S.stream);
     return true;
   } catch (e) {
     showCamOff(e && e.name === 'NotAllowedError'
@@ -127,6 +142,19 @@ async function startCamera() {
     return false;
   }
 }
+
+/* The camera is off while the page is hidden (another app, a locked phone): no camera
+   light left on, and on return a live picture instead of a frozen or black one. */
+let camWasOn = false;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    camWasOn = !!S.stream;
+    stopCamera();
+  } else if (camWasOn && !$('#app').hidden) {
+    camWasOn = false;
+    startCamera();
+  }
+});
 
 function resizeToDataUrl(source, w, h) {
   const max = 1280;
@@ -600,14 +628,10 @@ async function askPermissions() {
     return;
   }
   try {
-    const s = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: S.facing, width: { ideal: 1280 }, height: { ideal: 960 } },
-      audio: true,
-    });
+    const s = await navigator.mediaDevices.getUserMedia({ video: camConstraints(), audio: true });
     s.getAudioTracks().forEach((t) => t.stop());
     S.stream = new MediaStream(s.getVideoTracks());
-    $('#video').srcObject = S.stream;
-    $('#cam-off').hidden = true;
+    showStream(S.stream);
     await enterApp(true);
   } catch (e) {
     if (e && e.name === 'NotFoundError') {
@@ -648,7 +672,14 @@ $('#shutter').onclick = () => {
   if (p) { setAttachment(p); toast('Сурет дайын. Мәтін қосып, жіберіңіз'); }
   else toast('Камера қосылмаған. Галереядан таңдаңыз');
 };
-$('#flip').onclick = async () => { S.facing = S.facing === 'environment' ? 'user' : 'environment'; await startCamera(); };
+// A flip still opening: a second tap would open a second camera and leave it on.
+let flipping = false;
+$('#flip').onclick = async () => {
+  if (flipping) return;
+  flipping = true;
+  S.facing = S.facing === 'environment' ? 'user' : 'environment';
+  try { await startCamera(); } finally { flipping = false; }
+};
 $('#file').onchange = async (e) => {
   const f = e.target.files[0];
   e.target.value = '';

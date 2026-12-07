@@ -1,7 +1,8 @@
 /* Phones: the camera fills the screen and the chat is a sheet over it, in one of
    two places: closed (only the drag bar and the row with the typing box and the
    microphone) or open (80% of the screen). Drag it and it snaps to the nearer one,
-   or flick it; a tap on the bar also opens or closes it. Wider screens keep camera
+   or flick it (a quick swipe up on the camera picture opens it too); a tap on the
+   bar also opens or closes it. Wider screens keep camera
    and chat side by side and none of this runs. */
 (() => {
   const phone = matchMedia('(max-width: 819px)');
@@ -69,13 +70,17 @@
   }
 
   /* ---- dragging */
-  let drag = null; // { y0, h0, t0, lastY, lastT, fromMsgs, active, lo, hi }
+  let drag = null; // { y0, h0, t0, lastY, lastT, pts, fromMsgs, active, lo, hi }
+  const FLICK = 0.3; // px per ms; faster than this, the sheet goes the way of the swipe
 
   function start(y, target) {
     if (!phone.matches || body.classList.contains('voice')) return;
-    if (target.closest('textarea, input, a, audio, .nav-btn, .composer button, .attach, .rec')) return;
+    // The typing row counts too: on a closed sheet that is most of what is there to swipe.
+    // A tap on the box or a button still works (only a move turns into a drag).
+    if (target.closest('a, audio, input, .nav-btn')) return;
+    const t = Date.now();
     drag = {
-      y0: y, h0: chat.getBoundingClientRect().height, t0: Date.now(), lastY: y, lastT: Date.now(),
+      y0: y, h0: chat.getBoundingClientRect().height, t0: t, lastY: y, lastT: t, pts: [[t, y]],
       fromMsgs: !!target.closest('#messages'), active: false, lo: closedH(), hi: openH(),
     };
   }
@@ -97,42 +102,79 @@
     }
     if (ev && ev.cancelable) ev.preventDefault();
     apply(Math.min(drag.hi, Math.max(drag.lo, drag.h0 - dy)));
-    drag.lastY = y;
-    drag.lastT = Date.now();
+    track(y);
   }
 
-  function end() {
+  function track(y) {
+    const t = Date.now();
+    drag.lastY = y;
+    drag.lastT = t;
+    drag.pts.push([t, y]);
+    while (drag.pts.length > 2 && t - drag.pts[0][0] > 100) drag.pts.shift();
+  }
+
+  function end(y) {
     if (!drag) return;
+    if (typeof y === 'number' && y !== drag.lastY) track(y); // where the finger left, if the last move was missed
     const d = drag;
     drag = null;
     chat.classList.remove('dragging');
     body.classList.remove('sheet-dragging');
-    if (!d.active) return;
+    const dy = d.y0 - d.lastY; // up is positive
+    // A swipe so quick that the phone sent almost no moves still counts.
+    const quick = !d.active && !d.fromMsgs && Math.abs(dy) > 24 && d.lastT - d.t0 < 300;
+    if (!d.active && !quick) return;
+    // Speed over the last 100 ms, so a slow start followed by a fast flick is a flick.
+    const [t1, y1] = d.pts[0];
+    const speed = (y1 - d.lastY) / Math.max(1, d.lastT - t1);
     const h = chat.getBoundingClientRect().height;
-    const speed = (d.y0 - d.lastY) / Math.max(1, d.lastT - d.t0); // px per ms, up is positive
     // A flick goes its way; otherwise the nearer of closed and open.
-    set(Math.abs(speed) > 0.4 ? speed > 0 : h > (d.lo + d.hi) / 2);
-    handle.dataset.dragged = '1'; // the click that follows a drag is not a tap
-    setTimeout(() => delete handle.dataset.dragged, 50);
+    set(quick || Math.abs(speed) > FLICK ? (quick ? dy > 0 : speed > 0) : h > (d.lo + d.hi) / 2);
+    dragged();
   }
+
+  // The click that follows a drag is not a tap (on the bar, a button or the typing box).
+  let justDragged = false;
+  function dragged() {
+    justDragged = true;
+    setTimeout(() => (justDragged = false), 350);
+  }
+  chat.addEventListener('click', (e) => {
+    if (!justDragged) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
 
   chat.addEventListener('touchstart', (e) => start(e.touches[0].clientY, e.target), { passive: true });
   chat.addEventListener('touchmove', (e) => move(e.touches[0].clientY, e), { passive: false });
-  chat.addEventListener('touchend', end);
-  chat.addEventListener('touchcancel', end);
+  chat.addEventListener('touchend', (e) => end(e.changedTouches[0]?.clientY));
+  chat.addEventListener('touchcancel', () => end());
+
+  // A quick swipe up on the camera picture opens the chat too (not on its buttons).
+  const cam = document.querySelector('.camera');
+  let camSwipe = null;
+  cam && cam.addEventListener('touchstart', (e) => {
+    camSwipe = phone.matches && !open && !body.classList.contains('voice') && !e.target.closest('button, label, input, a')
+      ? { y: e.touches[0].clientY, x: e.touches[0].clientX, t: Date.now() } : null;
+  }, { passive: true });
+  cam && cam.addEventListener('touchend', (e) => {
+    const s = camSwipe;
+    camSwipe = null;
+    const p = e.changedTouches[0];
+    if (!s || !p) return;
+    const up = s.y - p.clientY, side = Math.abs(p.clientX - s.x);
+    if (up > 50 && up > side * 1.5 && Date.now() - s.t < 500) set(true);
+  });
   // A mouse, on the bar only (testing on a computer).
   handle.addEventListener('mousedown', (e) => {
     start(e.clientY, e.target);
     const mm = (ev) => move(ev.clientY, ev);
-    const mu = () => { end(); removeEventListener('mousemove', mm); removeEventListener('mouseup', mu); };
+    const mu = (ev) => { end(ev.clientY); removeEventListener('mousemove', mm); removeEventListener('mouseup', mu); };
     addEventListener('mousemove', mm);
     addEventListener('mouseup', mu);
   });
 
-  handle.addEventListener('click', () => {
-    if (handle.dataset.dragged) return;
-    set(!open);
-  });
+  handle.addEventListener('click', () => set(!open));
 
   // Typing: the conversation opens above the keyboard.
   document.getElementById('text')?.addEventListener('focus', () => !open && set(true));
