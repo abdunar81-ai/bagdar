@@ -388,6 +388,9 @@ textarea, input, select { font-size: max(16px, 1em); }
   }
   .chat.dragging { transition: none; }
   body.sheet-dragging .cam-controls { transition: none; }
+  /* Closed: only the drag bar and the typing row (and a photo or recording waiting to go). */
+  body.sheet-closed .messages, body.sheet-closed .typing { display: none; }
+  body.sheet-measure .chat { height: auto !important; transition: none; }
   /* The chat covers the camera: its buttons would peek out under the top bar. */
   body.sheet-full .cam-controls { opacity: 0; pointer-events: none; }
   body.voice .chat { overflow-y: auto; }

@@ -1,43 +1,51 @@
-/* Phones: the camera fills the screen and the chat is a sheet over it.
-   Swipe the sheet up or down (by its handle, or on the messages when they are
-   scrolled to the top), or tap the handle. Three heights: low (the typing box and
-   the last message), half, and almost full. Wider screens keep camera and chat
-   side by side and none of this runs. */
+/* Phones: the camera fills the screen and the chat is a sheet over it, in one of
+   two places: closed (only the drag bar and the row with the typing box and the
+   microphone) or open (80% of the screen). Drag it and it snaps to the nearer one,
+   or flick it; a tap on the bar also opens or closes it. Wider screens keep camera
+   and chat side by side and none of this runs. */
 (() => {
   const phone = matchMedia('(max-width: 819px)');
   const chat = document.querySelector('.chat');
   const handle = document.getElementById('sheet-handle');
   const msgs = document.getElementById('messages');
   const root = document.documentElement;
+  const body = document.body;
   if (!chat || !handle || !msgs) return;
 
-  const ORDER = ['low', 'half', 'full'];
-  let state = 'low';
+  const OPEN_SHARE = 0.8;
+  let open = false;
 
   const vv = window.visualViewport;
   const screenH = () => (vv ? vv.height : window.innerHeight);
   const topbarH = () => (document.querySelector('.topbar')?.offsetHeight || 64);
 
-  function heightOf(s) {
+  /* Closed: exactly what is shown without the messages (the bar, the typing row, and a photo
+     or a recording waiting to be sent). Measured, so it fits whatever is there. */
+  function closedH() {
+    const had = body.classList.contains('sheet-closed');
+    body.classList.add('sheet-closed', 'sheet-measure');
+    const h = chat.offsetHeight;
+    body.classList.remove('sheet-measure');
+    if (!had) body.classList.remove('sheet-closed');
+    return h;
+  }
+  function openH() {
     const h = screenH();
-    const max = h - topbarH() - 8;
-    const want = { low: Math.max(210, h * 0.32), half: h * 0.56, full: max }[s];
-    return Math.round(Math.min(want, max));
+    return Math.round(Math.min(h * OPEN_SHARE, h - topbarH() - 8));
   }
 
-  function apply(h) {
-    root.style.setProperty('--sheet-h', h + 'px');
-  }
+  const apply = (h) => root.style.setProperty('--sheet-h', h + 'px');
 
-  function set(s) {
-    state = s;
+  function set(isOpen) {
+    open = isOpen;
     if (!phone.matches) return;
-    apply(heightOf(s));
-    document.body.classList.toggle('sheet-full', s === 'full');
-    handle.setAttribute('aria-expanded', String(s !== 'low'));
-    handle.setAttribute('aria-label', s === 'low' ? 'Чатты ашу' : 'Чатты жабу');
-    // Keep the newest message in sight after the sheet settles.
-    setTimeout(() => (msgs.scrollTop = msgs.scrollHeight), 260);
+    body.classList.toggle('sheet-closed', !open);
+    body.classList.toggle('sheet-full', open);
+    apply(open ? openH() : closedH());
+    handle.setAttribute('aria-expanded', String(open));
+    handle.setAttribute('aria-label', open ? 'Чатты жабу' : 'Чатты ашу');
+    // Keep the newest message in sight once it is open.
+    if (open) setTimeout(() => (msgs.scrollTop = msgs.scrollHeight), 260);
   }
 
   // The keyboard (iOS and Android): the sheet rides on top of it.
@@ -45,20 +53,31 @@
     if (!vv) return;
     const kb = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
     root.style.setProperty('--kb', kb + 'px');
-    if (phone.matches) apply(heightOf(state));
+    if (phone.matches && !drag) apply(open ? openH() : closedH());
   }
   vv && vv.addEventListener('resize', onViewport);
   vv && vv.addEventListener('scroll', onViewport);
-  phone.addEventListener('change', () => set(state));
+  phone.addEventListener('change', () => set(open));
+
+  // A photo or a recording appears or goes away under the typing box: the closed sheet follows.
+  new ResizeObserver(() => !open && !drag && phone.matches && apply(closedH())).observe(
+    document.getElementById('composer') || chat,
+  );
+  for (const id of ['attach', 'rec', 'note']) {
+    const el = document.getElementById(id);
+    el && new MutationObserver(() => !open && !drag && phone.matches && apply(closedH())).observe(el, { attributes: true, attributeFilter: ['hidden'] });
+  }
 
   /* ---- dragging */
-  let drag = null; // { y0, h0, t0, lastY, lastT, fromMsgs, active }
+  let drag = null; // { y0, h0, t0, lastY, lastT, fromMsgs, active, lo, hi }
 
   function start(y, target) {
-    if (!phone.matches || document.body.classList.contains('voice')) return;
+    if (!phone.matches || body.classList.contains('voice')) return;
     if (target.closest('textarea, input, a, audio, .nav-btn, .composer button, .attach, .rec')) return;
-    const h0 = chat.getBoundingClientRect().height;
-    drag = { y0: y, h0, t0: Date.now(), lastY: y, lastT: Date.now(), fromMsgs: !!target.closest('#messages'), active: false };
+    drag = {
+      y0: y, h0: chat.getBoundingClientRect().height, t0: Date.now(), lastY: y, lastT: Date.now(),
+      fromMsgs: !!target.closest('#messages'), active: false, lo: closedH(), hi: openH(),
+    };
   }
 
   function move(y, ev) {
@@ -66,19 +85,18 @@
     const dy = y - drag.y0;
     if (!drag.active) {
       if (Math.abs(dy) < 8) return;
-      // On the messages, a swipe scrolls them unless the sheet should move:
-      // up while not yet full, or down when they are already at the top.
-      if (drag.fromMsgs && !((dy < 0 && state !== 'full') || (dy > 0 && msgs.scrollTop <= 0))) {
+      // On the messages, a swipe scrolls them; it moves the sheet only downwards, from the top.
+      if (drag.fromMsgs && !(dy > 0 && msgs.scrollTop <= 0)) {
         drag = null;
         return;
       }
       drag.active = true;
       chat.classList.add('dragging');
-      document.body.classList.add('sheet-dragging');
+      body.classList.add('sheet-dragging');
+      body.classList.remove('sheet-closed'); // the messages show while it moves
     }
     if (ev && ev.cancelable) ev.preventDefault();
-    const h = Math.min(heightOf('full'), Math.max(heightOf('low') * 0.85, drag.h0 - dy));
-    apply(h);
+    apply(Math.min(drag.hi, Math.max(drag.lo, drag.h0 - dy)));
     drag.lastY = y;
     drag.lastT = Date.now();
   }
@@ -88,21 +106,12 @@
     const d = drag;
     drag = null;
     chat.classList.remove('dragging');
-    document.body.classList.remove('sheet-dragging');
+    body.classList.remove('sheet-dragging');
     if (!d.active) return;
     const h = chat.getBoundingClientRect().height;
     const speed = (d.y0 - d.lastY) / Math.max(1, d.lastT - d.t0); // px per ms, up is positive
-    let next;
-    if (Math.abs(speed) > 0.5) {
-      // A quick flick goes to the next height past where the finger let go.
-      next =
-        speed > 0
-          ? ORDER.find((s) => heightOf(s) > h + 10) || 'full'
-          : [...ORDER].reverse().find((s) => heightOf(s) < h - 10) || 'low';
-    } else {
-      next = ORDER.reduce((a, b) => (Math.abs(heightOf(b) - h) < Math.abs(heightOf(a) - h) ? b : a));
-    }
-    set(next);
+    // A flick goes its way; otherwise the nearer of closed and open.
+    set(Math.abs(speed) > 0.4 ? speed > 0 : h > (d.lo + d.hi) / 2);
     handle.dataset.dragged = '1'; // the click that follows a drag is not a tap
     setTimeout(() => delete handle.dataset.dragged, 50);
   }
@@ -111,7 +120,7 @@
   chat.addEventListener('touchmove', (e) => move(e.touches[0].clientY, e), { passive: false });
   chat.addEventListener('touchend', end);
   chat.addEventListener('touchcancel', end);
-  // A mouse, on the handle only (testing on a computer).
+  // A mouse, on the bar only (testing on a computer).
   handle.addEventListener('mousedown', (e) => {
     start(e.clientY, e.target);
     const mm = (ev) => move(ev.clientY, ev);
@@ -120,37 +129,37 @@
     addEventListener('mouseup', mu);
   });
 
-  // A tap on the handle: open to half, or close back down.
   handle.addEventListener('click', () => {
     if (handle.dataset.dragged) return;
-    set(state === 'low' ? 'half' : 'low');
+    set(!open);
   });
 
-  // Typing: room to see the conversation above the keyboard.
-  document.getElementById('text')?.addEventListener('focus', () => state === 'low' && set('half'));
+  // Typing: the conversation opens above the keyboard.
+  document.getElementById('text')?.addEventListener('focus', () => !open && set(true));
 
-  // An answer arrives while the sheet is low: show it.
+  // An answer arrives while it is closed: open it to show the answer.
   let asked = false;
   new MutationObserver((list) => {
     const added = list.flatMap((r) => [...r.addedNodes]).filter((n) => n.nodeType === 1 && n.classList.contains('msg'));
     // Only answers to something the person sent now, not the greeting or the history loading.
     if (added.some((n) => n.classList.contains('me'))) asked = true;
-    if (asked && added.length === 1 && !added[0].classList.contains('me') && state === 'low') set('half');
+    if (asked && added.length === 1 && !added[0].classList.contains('me') && !open) set(true);
   }).observe(msgs, { childList: true });
 
-  // Voice mode needs its big button: the sheet opens fully, and goes back after.
-  let voice = document.body.classList.contains('voice');
+  // Voice mode needs its big button: the sheet opens, and closes again after.
+  let voice = body.classList.contains('voice');
   new MutationObserver(() => {
-    const now = document.body.classList.contains('voice');
-    if (now !== voice) set((voice = now) ? 'full' : 'low');
-  }).observe(document.body, {
-    attributes: true,
-    attributeFilter: ['class'],
-  });
+    const now = body.classList.contains('voice');
+    if (now !== voice) set((voice = now));
+  }).observe(body, { attributes: true, attributeFilter: ['class'] });
 
   // iOS ignores user-scalable=no for pinching; stop the pinch itself.
   document.addEventListener('gesturestart', (e) => e.preventDefault());
 
-  set(voice ? 'full' : 'low');
+  // The app starts hidden behind the welcome screen: measure again once it shows.
+  const app = document.getElementById('app');
+  app && new MutationObserver(() => !app.hidden && set(open)).observe(app, { attributes: true, attributeFilter: ['hidden'] });
+
+  set(voice);
   onViewport();
 })();
