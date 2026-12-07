@@ -152,7 +152,7 @@ function renderMsg(m) {
   if (m.photo) {
     const img = document.createElement('img');
     img.src = '/media/' + m.photo; img.alt = 'Клиент суреті';
-    img.onclick = () => window.open(img.src, '_blank');
+    img.onclick = () => window.viewImage(img.src, img.alt);
     b.append(img);
   }
   if (m.voice) {

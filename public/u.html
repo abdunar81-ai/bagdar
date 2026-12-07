@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Not found</title>
+<style>
+  :root { --bg: #fffdf9; --ink: #2f2a24; --muted: #857a6b; --hair: #e6dccb; --soft: #f1e9db; --acc: #c0623b; --ok: #4f7a3a; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 28px 18px 60px; }
+  .nf { padding: 80px 0; text-align: center; color: var(--muted); }
+  h1 { margin: 0 0 4px; font-size: 22px; }
+  .sub { margin: 0 0 22px; color: var(--muted); }
+  .hero { padding: 20px; border: 1px solid var(--hair); border-radius: 16px; background: #fff; }
+  .money { font-size: 40px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+  .money small { font-size: 18px; color: var(--muted); font-weight: 500; }
+  .bar { height: 10px; margin: 12px 0 10px; border-radius: 6px; background: var(--soft); overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--ok); border-radius: 6px; }
+  .bar i.hi { background: var(--acc); }
+  .state { font-weight: 600; }
+  .state.off { color: var(--acc); }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 14px 0 26px; }
+  .tile { padding: 12px 14px; border: 1px solid var(--hair); border-radius: 12px; background: #fff; }
+  .tile b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+  .tile span { color: var(--muted); font-size: 13px; }
+  h2 { margin: 26px 0 8px; font-size: 16px; }
+  .wrap { overflow-x: auto; border: 1px solid var(--hair); border-radius: 12px; background: #fff; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { padding: 8px 12px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--hair); }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; background: var(--soft); }
+  tr:last-child td { border-bottom: none; }
+  .empty { padding: 14px; color: var(--muted); }
+  footer { margin-top: 26px; color: var(--muted); font-size: 13px; }
+  a { color: var(--acc); }
+</style>
+</head>
+<body>
+<main id="m"><p class="nf">Not found</p></main>
+<script>
+/* The key is the part of the link after '#'. Browsers do not send it with the page
+   request, so it is in no server log; it goes only in this request's body. */
+(() => {
+  const key = decodeURIComponent(location.hash.slice(1));
+  const m = document.getElementById('m');
+  if (key.length < 30) return;
+  const $ = (n) => Number(n).toLocaleString('en-US');
+  const usd = (n, d = 2) => '$' + Number(n).toFixed(d);
+  const day = (ts) => new Date(ts * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Almaty' });
+  const time = (ts) => new Date(ts * 1000).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Almaty' });
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const table = (head, rows) => rows.length
+    ? `<div class="wrap"><table><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</table></div>`
+    : '<div class="wrap"><p class="empty">Nothing yet.</p></div>';
+
+  async function load() {
+    let d;
+    try {
+      const r = await fetch('/u/data', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ k: key }), cache: 'no-store' });
+      if (!r.ok) return;
+      d = await r.json();
+    } catch { return; }
+    document.title = 'AI usage';
+    const b = d.budget, t = d.total;
+    const share = Math.min(100, (b.spent / b.budget) * 100);
+    const left = Math.max(0, Math.ceil((b.end - d.now) / 86400));
+    const state = { spent: 'Stopped: the limit is used up', expired: 'Stopped: the period has ended', not_started: 'Not started yet' }[b.reason];
+    m.innerHTML = `
+      <h1>Bagdar · Gemini usage</h1>
+      <p class="sub">Private page. Updates every minute. Times are Kazakhstan time.</p>
+      <section class="hero">
+        <div class="money">${usd(b.spent, 4)} <small>of ${usd(b.budget, 0)}</small></div>
+        <div class="bar"><i class="${share > 80 ? 'hi' : ''}" style="width:${share.toFixed(1)}%"></i></div>
+        <div class="state ${state ? 'off' : ''}">${state || `AI is answering · ${usd(b.budget - b.spent, 4)} left · ${left} day${left === 1 ? '' : 's'} left`}</div>
+        <div class="sub" style="margin:4px 0 0">Period: ${day(b.start)} to ${day(b.end)}. When the money or the time runs out, the AI stops and people get the standard reply.</div>
+      </section>
+      <div class="tiles">
+        <div class="tile"><b>${$(t.answers)}</b><span>AI answers</span></div>
+        <div class="tile"><b>${t.answers ? usd(t.cost / t.answers, 5) : '–'}</b><span>average per answer</span></div>
+        <div class="tile"><b>${$(t.in)}</b><span>input tokens (${$(t.audio)} audio)</span></div>
+        <div class="tile"><b>${$(t.out)}</b><span>output tokens</span></div>
+        <div class="tile"><b>${usd(t.cost, 4)}</b><span>all time</span></div>
+      </div>
+      <h2>By day</h2>
+      ${table(['Day', 'Answers', 'Input', 'Audio', 'Output', 'Cost'], d.days.map((x) => [x.day, $(x.answers), $(x.in), $(x.audio), $(x.out), usd(x.cost, 4)]))}
+      <h2>By model</h2>
+      ${table(['Model', 'Answers', 'Input', 'Audio', 'Output', 'Cost'], d.models.map((x) => [esc(x.model), $(x.answers), $(x.in), $(x.audio), $(x.out), usd(x.cost, 4)]))}
+      <h2>Latest answers</h2>
+      ${table(['Time', 'Request', 'Model', 'Input', 'Output', 'Cost'], d.latest.map((x) => [time(x.ts), x.req ? '№' + x.req : '–', esc(x.model || x.provider), $(x.in_tokens), $(x.out_tokens), usd(x.cost, 5)]))}
+      <footer>Costs are worked out from Google's token counts and prices (Gemini 2.5 Flash: input $0.30, audio $1.00, output $2.50 per million tokens). Google's own bill: <a href="https://aistudio.google.com/billing" rel="noreferrer">aistudio.google.com/billing</a>.</footer>`;
+  }
+  load();
+  setInterval(load, 60000);
+})();
+</script>
+</body>
+</html>

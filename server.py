@@ -317,6 +317,42 @@ def ai_budget():
             "allowed": reason is None, "reason": reason}
 
 
+# The owner's private AI usage page. The server keeps only the SHA-256 of its key
+# (AI_USAGE_KEY_SHA256 in /etc/bagdar/env); the key itself lives only in the owner's link,
+# after a '#', so it is never sent in a page request and never lands in any log.
+USAGE_KEY_SHA256 = os.environ.get("AI_USAGE_KEY_SHA256", "").strip().lower()
+
+
+def usage_key_ok(key):
+    if not USAGE_KEY_SHA256 or not isinstance(key, str) or not 30 <= len(key) <= 200:
+        return False
+    return hmac.compare_digest(hashlib.sha256(key.encode()).hexdigest(), USAGE_KEY_SHA256)
+
+
+def usage_report():
+    """Everything spent on the AI: the cap, totals, per day, per model and the latest answers."""
+    b = ai_budget()
+    with db() as c:
+        rows = c.execute(
+            "SELECT ts, req, provider, model, in_tokens, audio_tokens, out_tokens, cost FROM ai_usage ORDER BY ts"
+        ).fetchall()
+    days, models = {}, {}
+    total = {"answers": 0, "in": 0, "audio": 0, "out": 0, "cost": 0.0}
+    for r in rows:
+        day = datetime.fromtimestamp(r["ts"], KZ).strftime("%Y-%m-%d")
+        name = f'{r["provider"]} · {r["model"] or ""}'.strip(" ·")
+        for bucket in (total, days.setdefault(day, {"day": day, "answers": 0, "in": 0, "audio": 0, "out": 0, "cost": 0.0}),
+                       models.setdefault(name, {"model": name, "answers": 0, "in": 0, "audio": 0, "out": 0, "cost": 0.0})):
+            bucket["answers"] += 1
+            bucket["in"] += r["in_tokens"]
+            bucket["audio"] += r["audio_tokens"]
+            bucket["out"] += r["out_tokens"]
+            bucket["cost"] += r["cost"]
+    latest = [dict(r) for r in rows[-25:]][::-1]
+    return {"budget": b, "total": total, "days": sorted(days.values(), key=lambda d: d["day"], reverse=True),
+            "models": sorted(models.values(), key=lambda m: -m["cost"]), "latest": latest, "now": time.time()}
+
+
 def record_usage(req_id, provider, model, in_tokens, audio_tokens, out_tokens):
     p = PRICES[provider]
     cost = ((in_tokens - audio_tokens) * p["in"] + audio_tokens * p["audio"] + out_tokens * p["out"]) / 1_000_000
@@ -650,6 +686,11 @@ class Handler(BaseHTTPRequestHandler):
         p = u.path
         q = parse_qs(u.query)
         try:
+            if p == "/u/data" and method == "POST":
+                if not usage_key_ok(self.body().get("k")):
+                    time.sleep(0.4)
+                    return self.err(404, "not found")
+                return self.send_json(usage_report())
             if p.startswith("/api/"):
                 return self.client_api(method, p, q)
             if p.startswith("/admin/api/"):
@@ -671,6 +712,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.redirect("/admin/login.html?next=/docs/")
                 if p in ("/docs", "/docs/"):
                     return self.send_file(os.path.join(PUBLIC, "docs", "index.html"))
+            if p == "/u":
+                return self.send_file(os.path.join(PUBLIC, "u.html"))
             if p == "/":
                 return self.send_file(os.path.join(PUBLIC, "index.html"))
             full = os.path.normpath(os.path.join(PUBLIC, p.lstrip("/")))
