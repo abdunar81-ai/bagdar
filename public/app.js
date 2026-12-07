@@ -88,14 +88,21 @@ function pickVoice(lang) {
   const voices = (window.speechSynthesis && speechSynthesis.getVoices()) || [];
   return voices.find((v) => v.lang.toLowerCase().startsWith(lang)) || null;
 }
-function speak(text, remember = true) {
-  if (!window.speechSynthesis || !text) return;
+function speak(text, remember = true, onend = null) {
+  if (!window.speechSynthesis || !text) { if (onend) setTimeout(onend, 300); return; }
   speechSynthesis.cancel();
   const kazakh = /[әғқңөұүһі]/i.test(text);
   const u = new SpeechSynthesisUtterance(text);
   const v = (kazakh && pickVoice('kk')) || pickVoice('ru');
   if (v) { u.voice = v; u.lang = v.lang; } else { u.lang = kazakh ? 'kk-KZ' : 'ru-RU'; }
   u.rate = 0.95;
+  if (onend) {
+    let done = false;
+    const finish = () => { if (!done) { done = true; onend(); } };
+    u.onend = finish;
+    u.onerror = finish;
+    setTimeout(finish, 4000 + text.length * 120); // some phones never report the end
+  }
   speechSynthesis.speak(u);
   if (remember) S.lastSpoken = text; // «Қайталау» repeats answers, not what the screen reader read
 }
@@ -148,6 +155,7 @@ async function startCamera() {
 let camWasOn = false;
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
+    Talk.stop(false);
     camWasOn = !!S.stream;
     stopCamera();
   } else if (camWasOn && !$('#app').hidden) {
@@ -197,7 +205,15 @@ const Rec = {
     const src = this.ctx.createMediaStreamSource(this.stream);
     this.proc = this.ctx.createScriptProcessor(4096, 1, 1);
     this.chunks = [];
-    this.proc.onaudioprocess = (e) => this.chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+    this.proc.onaudioprocess = (e) => {
+      const d = new Float32Array(e.inputBuffer.getChannelData(0));
+      this.chunks.push(d);
+      if (this.onLevel) {
+        let sum = 0;
+        for (let i = 0; i < d.length; i++) sum += d[i] * d[i];
+        this.onLevel(Math.sqrt(sum / d.length));
+      }
+    };
     src.connect(this.proc);
     this.proc.connect(this.ctx.destination);
     this.rate = this.ctx.sampleRate;
@@ -205,6 +221,7 @@ const Rec = {
     this.active = true;
   },
   async stop() {
+    this.onLevel = null;
     if (!this.active) return null;
     this.active = false;
     this.proc.disconnect();
@@ -220,6 +237,7 @@ const Rec = {
     return { dataUrl: await blobToDataUrl(wav), seconds };
   },
   cancel() {
+    this.onLevel = null;
     if (!this.active) return;
     this.active = false;
     try { this.proc.disconnect(); this.stream.getTracks().forEach((t) => t.stop()); this.ctx.close(); } catch { /* ignore */ }
@@ -299,6 +317,76 @@ async function finishRecording(sendIt) {
   buzz([30, 60, 30]);
   if (!r) { toast('Тым қысқа болды. Тағы бір рет көріңіз.'); if (S.voice) speak('Тым қысқа болды. Тағы бір рет басып, сөйлеңіз.'); return; }
   send({ voice: r.dataUrl });
+}
+
+/* ---------------------------------------------------------------- hands-free conversation (voice mode)
+   It listens; when the person stops talking (about 1.3 s of quiet after speech) the recording is sent
+   as a voice message; the answer is read aloud; then it listens again. Each turn costs about as much
+   as one voice message. It stops by itself after 20 s with nobody speaking. */
+const Talk = {
+  on: false,
+  phase: '',
+  timer: null,
+  async start() {
+    if (this.on) return;
+    this.on = true;
+    talkUi();
+    speak('Қолсыз сөйлесу қосулы. Сөйлей беріңіз, тоқтаған кезде жіберемін. Жауапты оқығаннан кейін қайта тыңдаймын.', false, () => this.listen());
+  },
+  stop(say = true) {
+    if (!this.on) return;
+    this.on = false;
+    clearTimeout(this.timer);
+    if (Rec.active) { resetRecUi(); Rec.cancel(); }
+    this.phase = '';
+    talkUi();
+    if (say) speak('Қолсыз сөйлесу тоқтатылды.', false);
+  },
+  async listen() {
+    if (!this.on || !S.voice) return this.stop(false);
+    if (Call.id) return this.stop(false);
+    const ok = await startRecording();
+    if (!ok) return this.stop(false);
+    this.phase = 'listening';
+    talkUi();
+    // Voice activity: the first half second sets the room's noise level; speech is clearly louder.
+    let floor = null, heard = false, loudAt = 0;
+    const t0 = Date.now();
+    Rec.onLevel = (rms) => {
+      const now = Date.now();
+      if (now - t0 < 500) { floor = floor === null ? rms : floor * 0.8 + rms * 0.2; return; }
+      const loud = rms > Math.max(0.02, (floor || 0.01) * 3);
+      if (loud) { heard = true; loudAt = now; }
+      if (heard && now - loudAt > 1300) { Rec.onLevel = null; this.send(); }
+      else if (!heard && now - t0 > 20000) { Rec.onLevel = null; this.stop(true); }
+    };
+  },
+  async send() {
+    this.phase = 'waiting';
+    talkUi();
+    await finishRecording(true);
+    talkUi(); // finishing reset the big button's words
+    // No answer in 30 s: listen again rather than wait forever.
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.on && this.phase === 'waiting' && this.listen(), 30000);
+  },
+  answered(text) {
+    clearTimeout(this.timer);
+    this.phase = 'speaking';
+    talkUi();
+    speak(text, true, () => { if (this.on) setTimeout(() => this.listen(), 250); });
+  },
+};
+function talkUi() {
+  const b = $('#v-chat');
+  b.setAttribute('aria-pressed', String(Talk.on));
+  $('#v-chat-lbl').textContent = Talk.on ? 'Сөйлесуді тоқтату' : 'Қолсыз сөйлесу';
+  const talk = $('#v-talk');
+  talk.classList.toggle('waiting', Talk.on && Talk.phase === 'waiting');
+  talk.classList.toggle('speaking', Talk.on && Talk.phase === 'speaking');
+  if (Talk.on && Talk.phase === 'waiting') $('#v-talk-lbl').innerHTML = 'Жауап<br>күтілуде…';
+  if (Talk.on && Talk.phase === 'speaking') $('#v-talk-lbl').innerHTML = 'Жауапты<br>оқып жатырмын';
+  if (Talk.on && Talk.phase === 'listening') $('#v-talk-lbl').innerHTML = 'Тыңдап тұрмын…<br>Сөйлей беріңіз';
 }
 
 /* ---------------------------------------------------------------- messages */
@@ -459,7 +547,11 @@ async function poll() {
       S.waitingReply = false;
       beep(740, 110, 2);
       buzz(60);
-      if (S.voice) { setVoiceText(replied.text || ''); speak(replied.text || ''); }
+      if (S.voice) {
+        setVoiceText(replied.text || '');
+        if (Talk.on) Talk.answered(replied.text || '');
+        else speak(replied.text || '');
+      }
     }
     const last = d.messages.length ? d.messages[d.messages.length - 1] : null;
     if (last) S.waitingReply = last.who === 'client';
@@ -527,6 +619,7 @@ function closeDrawer() { $('#drawer').hidden = true; $('#drawer-bg').hidden = tr
 
 /* ---------------------------------------------------------------- voice mode */
 function setVoiceMode(on, intro) {
+  if (!on) Talk.stop(false);
   S.voice = on;
   store.set('cc_voice', on ? '1' : '0');
   document.body.classList.toggle('voice', on);
@@ -621,6 +714,7 @@ function callUi(title, sub) {
   announce(title + '. ' + (sub || ''));
 }
 async function startCall() {
+  Talk.stop(false);
   if (!window.RTCPeerConnection || !navigator.mediaDevices) {
     toast('Бұл браузерден қоңырау шалу мүмкін емес. Чатқа жазыңыз.');
     return;
@@ -810,6 +904,11 @@ $('#rec-cancel').onclick = () => finishRecording(false);
 
 $('#v-talk').onclick = () => {
   if (window.speechSynthesis) speechSynthesis.cancel();
+  if (Talk.on) { // hands-free: the big button sends now, or cuts the answer short and listens
+    if (Rec.active) return Talk.send();
+    if (Talk.phase === 'speaking') return Talk.listen();
+    return;
+  }
   return Rec.active ? finishRecording(true) : startRecording();
 };
 $('#v-photo').onclick = () => {
@@ -818,6 +917,7 @@ $('#v-photo').onclick = () => {
   send({ photo: p, text: 'Суретте не бар? Сипаттап беріңізші.' });
   speak('Сурет жіберілді. Сипаттамасын күтіңіз.');
 };
+$('#v-chat').onclick = () => (Talk.on ? Talk.stop() : Talk.start());
 $('#v-repeat').onclick = () => speak(S.lastSpoken || $('#v-last').textContent);
 $('#mode-btn').onclick = () => setVoiceMode(!S.voice, !S.voice);
 

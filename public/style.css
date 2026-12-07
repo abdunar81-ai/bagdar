@@ -190,6 +190,10 @@ body.voice .chat { overflow-y: auto; }
 @keyframes pulse { 0% { outline: 0 solid rgba(229,72,77,.45); } 100% { outline: 22px solid rgba(229,72,77,0); } }
 .v-row { display: flex; gap: 10px; width: 100%; }
 .v-row .btn { flex: 1; }
+.v-chat { width: 100%; }
+.v-chat[aria-pressed="true"] { background: var(--ink); color: #fff; }
+.v-talk.waiting { background: var(--soft); animation: none; }
+.v-talk.speaking { background: var(--lime); animation: pulse 1.6s infinite; }
 
 /* ---------- drawer ---------- */
 .drawer-bg { position: fixed; inset: 0; background: rgba(17,17,17,.35); z-index: 10; animation: fade .2s; }
