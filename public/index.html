@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="kk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<title>Бағдар — көмек және жол көрсету</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;700;800&family=Montserrat:wght@600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<!-- 1. Welcome: asks for camera and microphone -->
+<section id="welcome" class="screen" aria-labelledby="welcome-title">
+  <div class="card welcome-card">
+    <div class="brand"><svg class="i" aria-hidden="true"><use href="/icons.svg#route"/></svg><span>Бағдар</span></div>
+    <h1 id="welcome-title">Көмек<br><mark>бірден.</mark></h1>
+    <p>Сурет, мәтін немесе дауыстық хабарлама жіберіңіз. ИИ көмекші бірден жауап береді, қажет болса адам қосылады. Жол керек болса — ең жақын орынға дейін қадамма-қадам апарамыз.</p>
+    <ul class="perm-list">
+      <li><span class="perm-ico"><svg class="i" aria-hidden="true"><use href="/icons.svg#camera"/></svg></span><span><b>Камера</b>суретке түсіру үшін</span></li>
+      <li><span class="perm-ico"><svg class="i" aria-hidden="true"><use href="/icons.svg#mic"/></svg></span><span><b>Микрофон</b>дауыстық хабарлама мен қоңырау үшін</span></li>
+    </ul>
+    <button id="allow" class="btn primary big">Рұқсат беру</button>
+    <button id="voice-start" class="btn big">
+      <svg class="i" aria-hidden="true"><use href="/icons.svg#voice-mode"/></svg>
+      <span>Дауыстық режим<small>Көру қиын болса</small></span>
+    </button>
+    <button id="skip" class="link">Рұқсатсыз жалғастыру</button>
+    <p class="fine"><svg class="i" aria-hidden="true"><use href="/icons.svg#shield"/></svg>Хабарламаларыңыз тек біздің командаға көрінеді.</p>
+  </div>
+</section>
+
+<!-- 2. Shown when the browser blocked camera or microphone -->
+<section id="denied" class="screen" hidden aria-labelledby="denied-title">
+  <div class="card welcome-card">
+    <div class="brand"><svg class="i" aria-hidden="true"><use href="/icons.svg#camera-off"/></svg><span>Рұқсат жоқ</span></div>
+    <h1 id="denied-title">Ештеңе<br><mark>етпейді.</mark></h1>
+    <p>Камера мен микрофонды былай қосуға болады:</p>
+    <ol class="steps">
+      <li>Адрес жолындағы <b>құлып белгісін</b> басыңыз <svg class="i" aria-hidden="true"><use href="/icons.svg#lock"/></svg></li>
+      <li><b>Камера</b> мен <b>Микрофон</b> → <b>Рұқсат ету</b></li>
+      <li>Бетті жаңартыңыз</li>
+    </ol>
+    <button id="retry" class="btn primary big">Қайта көру</button>
+    <button id="continue" class="btn big">Камерасыз жалғастыру</button>
+  </div>
+</section>
+
+<!-- 3. The app -->
+<main id="app" hidden>
+  <header class="topbar">
+    <button id="history-btn" class="chip" aria-label="Алдыңғы өтініштер">
+      <svg class="i" aria-hidden="true"><use href="/icons.svg#history"/></svg><span class="lbl">Өтініштер</span>
+    </button>
+    <div class="topbar-right">
+      <button id="mode-btn" class="chip" aria-pressed="false" aria-label="Дауыстық режим">
+        <svg class="i" aria-hidden="true"><use href="/icons.svg#voice-mode"/></svg><span class="lbl" id="mode-lbl">Дауыс</span>
+      </button>
+      <button id="call-btn" class="chip call" aria-label="Адаммен сөйлесу, қоңырау шалу">
+        <span class="live-dot" aria-hidden="true"></span><span class="lbl">Қоңырау</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <section class="camera" aria-label="Камера">
+      <video id="video" playsinline muted autoplay aria-hidden="true"></video>
+      <div id="cam-off" class="cam-off" hidden>
+        <svg class="i big" aria-hidden="true"><use href="/icons.svg#camera-off"/></svg>
+        <p id="cam-off-text">Камера өшірулі</p>
+        <button id="cam-retry" class="btn small light">Камераны қосу</button>
+      </div>
+      <div class="cam-controls">
+        <label class="round light" title="Галереядан таңдау">
+          <svg class="i" aria-hidden="true"><use href="/icons.svg#gallery"/></svg>
+          <span class="sr">Галереядан сурет таңдау</span>
+          <input type="file" id="file" accept="image/*" class="sr">
+        </label>
+        <button id="shutter" class="shutter" aria-label="Суретке түсіру"></button>
+        <button id="flip" class="round light" aria-label="Камераны ауыстыру"><svg class="i" aria-hidden="true"><use href="/icons.svg#flip"/></svg></button>
+      </div>
+    </section>
+
+    <section class="chat" aria-label="Чат">
+      <!-- voice mode panel -->
+      <div id="voice-panel" class="voice-panel" hidden>
+        <div id="v-last" class="v-last" aria-live="assertive">Дауыстық режим қосулы. Үлкен батырманы басып, сөйлеңіз.</div>
+        <button id="v-talk" class="v-talk" aria-label="Сөйлеу үшін басыңыз">
+          <svg class="i v-icon" aria-hidden="true"><use href="/icons.svg#mic"/></svg>
+          <span id="v-talk-lbl">Басып,<br>сөйлеңіз</span>
+        </button>
+        <div class="v-row">
+          <button id="v-photo" class="btn big"><svg class="i" aria-hidden="true"><use href="/icons.svg#camera"/></svg>Суретке түсіру</button>
+          <button id="v-repeat" class="btn big"><svg class="i" aria-hidden="true"><use href="/icons.svg#repeat"/></svg>Қайталау</button>
+        </div>
+      </div>
+
+      <div id="messages" class="messages" role="log" aria-live="polite" aria-label="Хабарламалар"></div>
+      <div id="typing" class="typing" hidden><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span id="typing-text">ИИ жазып жатыр…</span></div>
+      <div id="note" class="note" hidden role="status"></div>
+
+      <div id="attach" class="attach" hidden>
+        <img id="attach-img" alt="Жіберілетін сурет">
+        <span>Сурет дайын. Мәтін қосып, жіберіңіз</span>
+        <button id="attach-x" class="round small" aria-label="Суретті алып тастау"><svg class="i" aria-hidden="true"><use href="/icons.svg#close"/></svg></button>
+      </div>
+
+      <div id="rec" class="rec" hidden role="status">
+        <span class="rec-dot" aria-hidden="true"></span>
+        <span>Жазып жатыр <b id="rec-time">0:00</b></span>
+        <button id="rec-cancel" class="btn small">Болдырмау</button>
+        <button id="rec-send" class="btn primary small">Жіберу</button>
+      </div>
+
+      <form id="composer" class="composer">
+        <textarea id="text" rows="1" placeholder="Хабарлама жазыңыз" aria-label="Хабарлама" maxlength="4000"></textarea>
+        <button type="button" id="mic" class="round" aria-label="Дауыстық хабарлама жазу"><svg class="i" aria-hidden="true"><use href="/icons.svg#mic"/></svg></button>
+        <button type="submit" id="send" class="round send" aria-label="Жіберу"><svg class="i" aria-hidden="true"><use href="/icons.svg#send"/></svg></button>
+      </form>
+    </section>
+  </div>
+</main>
+
+<!-- Earlier requests -->
+<div id="drawer-bg" class="drawer-bg" hidden></div>
+<aside id="drawer" class="drawer" hidden role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+  <div class="drawer-head">
+    <h2 id="drawer-title">Өтініштер</h2>
+    <button id="drawer-x" class="round small" aria-label="Жабу"><svg class="i" aria-hidden="true"><use href="/icons.svg#close"/></svg></button>
+  </div>
+  <button id="new-req" class="btn primary"><svg class="i" aria-hidden="true"><use href="/icons.svg#plus"/></svg>Жаңа өтініш</button>
+  <ul id="req-list" class="req-list"></ul>
+</aside>
+
+<!-- Call -->
+<div id="call" class="call-screen" hidden role="dialog" aria-modal="true" aria-labelledby="call-title">
+  <div class="call-avatar" aria-hidden="true"><svg class="i" aria-hidden="true"><use href="/icons.svg#phone-ring"/></svg></div>
+  <h2 id="call-title">Қоңырау шалынып жатыр…</h2>
+  <p id="call-sub">Әкімші жауап бергенше күтіңіз</p>
+  <p id="call-time" class="call-time" hidden>0:00</p>
+  <button id="call-end" class="btn danger big"><svg class="i" aria-hidden="true"><use href="/icons.svg#phone-off"/></svg>Аяқтау</button>
+  <audio id="remote" autoplay></audio>
+</div>
+
+<!-- Navigation: opens only when the person asks for the way -->
+<div id="nav" class="nav" hidden role="dialog" aria-modal="true" aria-label="Жол көрсету" data-view="sheet">
+  <div id="nav-map" class="nav-map" aria-hidden="true"></div>
+  <header class="nav-top">
+    <button id="nav-x" class="n-round" aria-label="Жабу"><svg class="i" aria-hidden="true"><use href="/icons.svg#close"/></svg></button>
+    <div class="nav-logo">Бағ<b>дар</b></div>
+    <div id="nav-lang" class="nav-lang" role="group" aria-label="Тіл"><button data-lang="kk" class="on">ҚАЗ</button><button data-lang="ru">РУС</button></div>
+  </header>
+  <div id="nav-ui" class="nav-ui"></div>
+</div>
+
+<div id="toast" class="toast" hidden role="status"></div>
+<div id="sr-live" class="sr" aria-live="assertive"></div>
+
+<script src="/app.js"></script>
+<script src="/nav.js"></script>
+</body>
+</html>

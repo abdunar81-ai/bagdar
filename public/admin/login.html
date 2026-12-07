@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="kk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#ffffff">
+<meta name="robots" content="noindex">
+<title>Кіру — Бағдар әкімшісі</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;700;800&family=Montserrat:wght@600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/admin/admin.css">
+</head>
+<body class="calm">
+<section class="screen">
+  <form id="f" class="card welcome-card">
+    <div class="brand"><svg class="i" aria-hidden="true"><use href="/icons.svg#lock"/></svg><span>Бағдар · әкімші</span></div>
+    <h1>Қош<br><mark>келдіңіз.</mark></h1>
+    <p>Өтініштерді көру үшін құпия сөзді енгізіңіз</p>
+    <label class="sr" for="pw">Құпия сөз</label>
+    <input id="pw" type="password" autocomplete="current-password" required placeholder="Құпия сөз"
+      style="min-height:54px;border:2px solid var(--ink);border-radius:var(--r);padding:12px 16px;outline:none">
+    <p id="err" role="alert" style="color:var(--red-dark);font-weight:700" hidden>Құпия сөз дұрыс емес. Қайта енгізіп көріңіз.</p>
+    <button class="btn primary big">Кіру</button>
+  </form>
+</section>
+<script>
+document.getElementById('f').onsubmit = async (e) => {
+  e.preventDefault();
+  const r = await fetch('/admin/api/login', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ password: document.getElementById('pw').value }),
+  });
+  if (r.ok) location.href = new URLSearchParams(location.search).get('next') === '/docs/' ? '/docs/' : '/admin/';
+  else document.getElementById('err').hidden = false;
+};
+</script>
+</body>
+</html>

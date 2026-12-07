@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Бағдар design and workflow</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;700;800&family=Montserrat:wght@600;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE  everyday product handbook, plain and exact
+   IDEA   the app's own route: a line of stops from "hello" to "you have arrived"
+   PICTURE the real phone screens, in order, on one rail
+   COLOUR white, ink #111, lime #C8F560 (chat), red #E0312B (navigation)
+   TYPE   Montserrat for headings, Onest for text (same as the app)
+   LAYOUT title + route map first; screens as a sideways rail; then design, rules, status */
+:root{--bg:#fff;--ink:#111;--muted:#5f5f5a;--lime:#C8F560;--red:#E0312B;--night:#14181F;--soft:#f3f3ef;--hair:#dcdcd5}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Onest,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Montserrat,Onest,sans-serif;letter-spacing:-.02em;line-height:1.08;margin:0}
+h1{font-size:clamp(32px,5vw,52px)}
+h2{font-size:clamp(24px,3vw,32px);margin-bottom:10px}
+h3{font-size:17px;margin-bottom:6px}
+p{margin:0 0 10px;max-width:68ch}
+a{color:inherit}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+nav.top{position:sticky;top:0;z-index:5;background:#fff;border-bottom:2px solid var(--ink)}
+nav.top .wrap{display:flex;gap:6px;align-items:center;overflow-x:auto;padding:10px max(5vw,16px)}
+nav.top b{font-family:Montserrat;font-weight:800;font-size:14px;margin-right:10px;white-space:nowrap;display:flex;gap:8px;align-items:center}
+nav.top a{flex:none;text-decoration:none;font-weight:700;font-size:14px;padding:8px 12px;border:2px solid transparent;border-radius:6px}
+nav.top a:hover{border-color:var(--ink)}
+.logo{width:30px;height:30px;border-radius:7px;background:var(--night);display:inline-flex;align-items:center;justify-content:center}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:clamp(20px,4vw,48px);align-items:start}
+.lead{font-size:18px;color:var(--muted);margin-top:14px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(10em,1fr));gap:10px;margin-top:20px}
+.fact{border:2px solid var(--ink);border-radius:8px;padding:10px 12px}
+.fact b{display:block;font-family:Montserrat;font-weight:800;font-size:14px}
+.fact span{font-size:14px;color:var(--muted)}
+.cta{display:inline-flex;gap:10px;align-items:center;margin-top:20px;background:var(--lime);border:2px solid var(--ink);box-shadow:3px 3px 0 var(--ink);border-radius:6px;padding:12px 18px;font-weight:800;text-decoration:none;min-height:48px}
+/* route map */
+.route{border:2px solid var(--ink);border-radius:10px;padding:18px;background:var(--soft)}
+.lane{display:grid;grid-template-columns:5.5em minmax(0,1fr);gap:10px;align-items:start;padding:10px 0;border-top:1px dashed #b9b9b2}
+.lane:first-of-type{border-top:0}
+.lane>b{font-family:Montserrat;font-weight:800;font-size:12px;padding-top:9px}
+.stops{display:flex;flex-wrap:wrap;gap:6px 0;align-items:center}
+.stop{display:inline-flex;align-items:center;gap:6px;background:#fff;border:2px solid var(--ink);border-radius:6px;padding:6px 10px;font-size:14px;font-weight:700}
+.stop.nav{background:var(--night);color:#fff;border-color:var(--night)}
+.stop.nav .i{color:#ff6a64}
+.stop.ai{background:var(--lime)}
+.arr{width:22px;height:2px;background:var(--ink);position:relative;margin:0 4px}
+.arr:after{content:"";position:absolute;right:-1px;top:-4px;border:5px solid transparent;border-left:7px solid var(--ink);border-right:0}
+.branch{font-size:13px;color:var(--muted);font-weight:700;margin:0 6px}
+.note{font-size:14px;color:var(--muted);margin-top:10px}
+/* screens rail */
+.railhead{display:flex;justify-content:space-between;align-items:end;gap:12px;flex-wrap:wrap}
+.btns{display:flex;gap:8px}
+.btns button{width:48px;height:48px;border:2px solid var(--ink);background:#fff;border-radius:6px;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.btns button:hover{background:var(--soft)}
+.rail{display:flex;gap:18px;overflow-x:auto;scroll-snap-type:x mandatory;padding:16px 2px 18px;margin-top:8px}
+.shot{flex:0 0 min(280px,78vw);scroll-snap-align:start;display:flex;flex-direction:column;gap:10px}
+.phone{background:#111;border-radius:30px;padding:8px;box-shadow:0 10px 24px rgba(0,0,0,.14)}
+.phone img{display:block;width:100%;border-radius:23px;aspect-ratio:375/812;object-fit:cover;object-position:top}
+.shot.wide{flex-basis:min(560px,88vw)}
+.shot.wide .phone{border-radius:12px}
+.shot.wide img{aspect-ratio:16/10;border-radius:6px}
+.cap b{display:flex;gap:8px;align-items:baseline;font-size:15px}
+.cap b em{font-style:normal;font-family:Montserrat;font-weight:800;font-size:12px;background:var(--ink);color:#fff;border-radius:4px;padding:2px 6px}
+.cap b em.n{background:var(--red)}
+.cap p{font-size:14px;color:var(--muted);margin:4px 0 0}
+/* design system */
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.card{border:2px solid var(--ink);border-radius:10px;padding:18px}
+.card.dark{background:var(--night);color:#fff;border-color:var(--night)}
+.card.dark .sw span{color:#c9ced6}
+.sws{display:grid;grid-template-columns:repeat(auto-fit,minmax(7.5em,1fr));gap:8px;margin:12px 0}
+.sw{display:flex;flex-direction:column;gap:6px;font-size:13px}
+.sw i{display:block;height:44px;border-radius:6px;border:2px solid currentColor}
+.sw span{color:var(--muted);white-space:nowrap}
+.type{display:flex;gap:16px;flex-wrap:wrap;align-items:baseline;margin-top:6px}
+.icons{display:grid;grid-template-columns:repeat(auto-fill,minmax(6.4em,1fr));gap:8px;margin-top:12px}
+.ic{display:flex;flex-direction:column;align-items:center;gap:6px;border:2px solid var(--ink);border-radius:8px;padding:12px 6px;font-size:12px;text-align:center}
+.ic .i{width:28px;height:28px}
+/* rules table */
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--hair);vertical-align:top}
+th{font-family:Montserrat;font-weight:800;font-size:12px;border-bottom:2px solid var(--ink)}
+.yes,.no{display:inline-block;font-weight:800;font-size:13px;padding:3px 8px;border-radius:4px;white-space:nowrap}
+.yes{background:var(--night);color:#fff}.no{background:var(--soft);border:1px solid var(--hair)}
+/* status */
+.status{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.status ul{margin:8px 0 0;padding-left:20px}
+.status li{margin-bottom:6px}
+.status .card h3{display:flex;gap:8px;align-items:center}
+footer{border-top:2px solid var(--ink);font-size:14px;color:var(--muted)}
+@media(max-width:900px){.hero,.two,.status{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.lane{grid-template-columns:minmax(0,1fr)}.lane>b{padding-top:0}table{font-size:14px}th,td{padding:8px 6px}}
+@media(prefers-reduced-motion:reduce){.rail{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<nav class="top" aria-label="Sections"><div class="wrap">
+  <b><span class="logo"><svg viewBox="0 0 32 32" width="20" height="20"><path d="M16 5l8.5 20-8.5-5-8.5 5z" fill="#E0312B" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg></span>Бағдар</b>
+  <a href="#workflow">Workflow</a><a href="#screens">Screens</a><a href="#design">Design</a><a href="#rules">When the map opens</a><a href="#status">Status</a>
+</div></nav>
+
+<header class="band"><div class="wrap hero">
+  <div>
+    <h1>Бағдар: help first, the way when asked</h1>
+    <p class="lead">A phone website for Shymkent. A person sends a request by text, photo or voice. The AI answers at once and an admin can step in. When the person asks how to get somewhere, Бағдар finds the nearest place and walks them there step by step, with landmarks.</p>
+    <div class="facts">
+      <div class="fact"><b>Website</b><span>opens from a link, no install</span></div>
+      <div class="fact"><b>ҚАЗ / РУС</b><span>Kazakh and Russian</span></div>
+      <div class="fact"><b>Shymkent</b><span>first city</span></div>
+      <div class="fact"><b>AI first</b><span>admin joins when needed</span></div>
+    </div>
+    <a class="cta" href="/"><svg class="i"><use href="/icons.svg#route"/></svg>Open the app</a>
+  </div>
+  <div class="route" id="workflow" aria-label="Workflow">
+    <h3>Workflow</h3>
+    <div class="lane"><b>Person</b><div class="stops">
+      <span class="stop">Welcome</span><span class="arr"></span><span class="stop">Camera + chat</span><span class="arr"></span><span class="stop">Sends text, photo or voice</span>
+    </div></div>
+    <div class="lane"><b>AI</b><div class="stops">
+      <span class="stop ai">Answers at once</span><span class="branch">asks the way?</span><span class="stop nav"><svg class="i"><use href="/icons.svg#route"/></svg>Жол көрсету button</span>
+    </div></div>
+    <div class="lane"><b>Way</b><div class="stops">
+      <span class="stop nav">Location</span><span class="arr"></span><span class="stop nav">Nearest place</span><span class="arr"></span><span class="stop nav">Turn by turn</span><span class="arr"></span><span class="stop nav">Сіз келдіңіз!</span><span class="arr"></span><span class="stop">Back to chat</span>
+    </div></div>
+    <div class="lane"><b>Admin</b><div class="stops">
+      <span class="stop">Sees every request</span><span class="arr"></span><span class="stop">Replies (AI stops)</span><span class="branch">or</span><span class="stop">Takes the call</span>
+    </div></div>
+    <p class="note">If the person does not ask for the way, the map never appears. The chat simply continues.</p>
+  </div>
+</div></header>
+
+<section class="band" id="screens" style="background:var(--soft)"><div class="wrap">
+  <div class="railhead">
+    <div><h2>Every screen, in order</h2><p>Real screenshots of the working app at phone size. The test browser had no location, so the route starts from Shymkent centre.</p></div>
+    <div class="btns"><button id="prev" aria-label="Previous screen"><svg class="i"><use href="/icons.svg#back"/></svg></button><button id="next" aria-label="Next screen"><svg class="i"><use href="/icons.svg#next"/></svg></button></div>
+  </div>
+  <div class="rail" id="rail" tabindex="0" aria-label="Screens"></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+  <h2>Design: two looks that work together</h2>
+  <p>The chat keeps the bold Көмек чат style. The navigation uses design A «Айқын», which you chose: white, a black direction panel, red for the destination and big type you can read while walking.</p>
+  <div class="two" style="margin-top:16px">
+    <div class="card">
+      <h3>Chat, requests, admin</h3>
+      <div class="sws">
+        <div class="sw"><i style="background:#fff"></i><b>White</b><span>#FFFFFF ground</span></div>
+        <div class="sw"><i style="background:#111"></i><b>Ink</b><span>#111111 text, outlines</span></div>
+        <div class="sw"><i style="background:#C8F560"></i><b>Lime</b><span>#C8F560 actions</span></div>
+        <div class="sw"><i style="background:#E5484D"></i><b>Red</b><span>#E5484D recording</span></div>
+      </div>
+      <div class="type"><span style="font:700 26px Montserrat">Көмек бірден.</span><span style="font:500 16px Onest">Onest for all text</span></div>
+      <p class="note">2px black outlines, hard offset shadows, small corners, 48px buttons.</p>
+    </div>
+    <div class="card dark">
+      <h3>Navigation (design A «Айқын»)</h3>
+      <div class="sws">
+        <div class="sw"><i style="background:#14181F;border-color:#fff"></i><b>Night</b><span>#14181F panel</span></div>
+        <div class="sw"><i style="background:#E0312B"></i><b>Red</b><span>#E0312B destination</span></div>
+        <div class="sw"><i style="background:#1C6FE0"></i><b>Blue</b><span>#1C6FE0 you are here</span></div>
+        <div class="sw"><i style="background:#E4F6E8"></i><b>Green</b><span>#E4F6E8 arrived</span></div>
+      </div>
+      <div class="type"><span style="font:800 40px 'Segoe UI',Roboto,sans-serif">60 м</span><span style="font:800 20px 'Segoe UI',Roboto,sans-serif">Келесі қиылыста оңға бұрылыңыз</span></div>
+      <p class="note" style="color:#c9ced6">Distance 42px, instruction 23px, landmark in its own grey box. Map from OpenStreetMap.</p>
+    </div>
+  </div>
+  <h3 style="margin-top:26px">Custom icon set (no emoji)</h3>
+  <div class="icons" id="icons"></div>
+</div></section>
+
+<section class="band" id="rules" style="background:var(--soft)"><div class="wrap">
+  <h2>When the map opens</h2>
+  <p>Only when the person asks for the way. Words like "where", "how do I get to" or "nearest" open it. Everyday words like "I'm looking for" or "I need" open it only together with a place type, such as hospital or pharmacy.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Person writes</th><th>Map?</th><th>Why</th></tr></thead>
+    <tbody>
+      <tr><td>Ең жақын аурухана қайда?</td><td><span class="yes">Opens</span></td><td>asks where, names a hospital</td></tr>
+      <tr><td>Где ближайшая аптека? Ребёнку плохо</td><td><span class="yes">Opens</span></td><td>Russian works the same way</td></tr>
+      <tr><td>Шымкент Плаза қайда?</td><td><span class="yes">Opens</span></td><td>searches by name, also in Latin letters</td></tr>
+      <tr><td>дәріхана іздеп жүрмін</td><td><span class="yes">Opens</span></td><td>"looking for" + pharmacy</td></tr>
+      <tr><td>жұмыс іздеп жүрмін</td><td><span class="no">Chat only</span></td><td>looking for a job, not a place</td></tr>
+      <tr><td>мне нужна помощь с документами</td><td><span class="no">Chat only</span></td><td>needs help, not directions</td></tr>
+      <tr><td>сәлем, атым Әли</td><td><span class="no">Chat only</span></td><td>a greeting</td></tr>
+    </tbody>
+  </table></div>
+  <p class="note">Place types it knows: hospital, clinic, pharmacy, police, shelter, ХҚКО / ЦОН, bank and ATM, shop, mosque, school, kindergarten, café, toilet, post, fuel, hotel, bazaar, fire station, bus station, park. Anything else is searched by name.</p>
+</div></section>
+
+<section class="band" id="status"><div class="wrap">
+  <h2>Where it stands</h2>
+  <div class="status">
+    <div class="card"><h3><svg class="i"><use href="/icons.svg#check-circle"/></svg>Working now</h3><ul>
+      <li>Live website with HTTPS</li><li>Chat with text, photo, voice; earlier requests</li><li>Voice mode for people who cannot see well</li>
+      <li>Admin page: all requests, reply, calls</li><li>Nearest place search for about 13,000 Shymkent places</li><li>Real walking routes with landmarks, ҚАЗ / РУС</li>
+    </ul></div>
+    <div class="card"><h3><svg class="i"><use href="/icons.svg#clock"/></svg>Waiting for you</h3><ul>
+      <li>2GIS API key: more places and better addresses</li><li>AI keys (Gemini, Claude): until then the chat gives fixed demo replies</li>
+      <li>Try it on your phone while walking in Shymkent</li>
+    </ul></div>
+    <div class="card"><h3><svg class="i"><use href="/icons.svg#route"/></svg>Could come next</h3><ul>
+      <li>Directions read aloud in voice mode for every step</li><li>Show the requested route to the admin</li>
+      <li>Call relay so calls work on all mobile networks</li><li>More cities</li>
+    </ul></div>
+  </div>
+</div></section>
+
+<footer class="band"><div class="wrap">Бағдар · design and workflow · map data © OpenStreetMap contributors</div></footer>
+
+<script>
+{
+const S = [
+  ['01-welcome', 'Welcome', 'Explains why camera and microphone are needed. Voice mode for people who cannot see well. Can continue without permission.'],
+  ['02-chat', 'Camera + chat', 'Camera on top, chat below. «Өтініштер» top left for earlier requests, «Қоңырау» top right to call the admin.'],
+  ['03-reply', 'AI answers first', 'The person asks the way. The AI replies at once, and the black «Жол көрсету» button appears under its answer.', 1],
+  ['04-location', 'Location', 'Asks for the phone\'s location. If it is off, explains how to turn it on, or starts from Shymkent centre.', 1],
+  ['05-place', 'Nearest place', 'Name, address, distance and walking time. «Келесі жақын орын» shows the next of the 5 nearest.', 1],
+  ['06-step-start', 'Start walking', 'Which way to start, the next turn in big type, and a landmark: «оң жақта «Прокофе»».', 1],
+  ['07-step-turn', 'Turn by turn', 'Arrow, distance and the turn. On a phone the steps change by themselves as the person walks.', 1],
+  ['08-step-landmark', 'Landmarks', 'Each turn names something easy to see near it, like a shop or café, and which side it is on.', 1],
+  ['09-arrived', 'Сіз келдіңіз!', 'What to look for: the building, its sign, the address and which side. Call button when a phone number is known.', 1],
+  ['10-requests', 'Earlier requests', 'Every request with its date and whether the AI or a person answered.'],
+  ['11-voice', 'Voice mode', 'One big button: press, speak, press again. Replies are read aloud.'],
+  ['12-admin', 'Admin page', 'All requests on the left, the conversation on the right. Writing a reply stops the AI on that request.', 0, 1],
+];
+const rail = document.getElementById('rail');
+rail.innerHTML = S.map((s, i) => `<figure class="shot${s[4] ? ' wide' : ''}" style="margin:0">
+  <div class="phone"><img src="img/${s[0]}.jpg" alt="${s[1]}" loading="lazy"></div>
+  <figcaption class="cap"><b><em class="${s[3] ? 'n' : ''}">${i + 1}</em>${s[1]}</b><p>${s[2]}</p></figcaption></figure>`).join('');
+const step = (d) => { const w = rail.querySelector('.shot').getBoundingClientRect().width + 18; rail.scrollBy({ left: d * w, behavior: 'smooth' }); };
+document.getElementById('prev').onclick = () => step(-1);
+document.getElementById('next').onclick = () => step(1);
+rail.addEventListener('keydown', (e) => { if (e.key === 'ArrowRight') step(1); if (e.key === 'ArrowLeft') step(-1); });
+const I = [['route','Way'],['hosp','Hospital'],['clinic','Clinic'],['pharm','Pharmacy'],['police','Police'],['house','Shelter'],['shop','Shop'],['turn-left','Turn left'],['turn-right','Turn right'],['straight','Straight'],['landmark','Landmark'],['pin','Place'],['walk','Walk'],['camera','Camera'],['mic','Voice'],['history','Requests'],['phone','Call'],['ai','AI']];
+document.getElementById('icons').innerHTML = I.map(([n, l]) => `<div class="ic"><svg class="i"><use href="/icons.svg#${n}"/></svg>${l}</div>`).join('');
+}
+</script>
+</body>
+</html>

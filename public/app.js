@@ -1,0 +1,715 @@
+'use strict';
+/* Camera + chat client. The AI answers first; an admin can join any time. */
+
+const $ = (s) => document.querySelector(s);
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch { /* private mode */ } },
+  del(k) { try { localStorage.removeItem(k); } catch { /* ignore */ } },
+};
+
+function makeClientId() {
+  let id = store.get('cc_client');
+  if (!id || !/^[A-Za-z0-9_-]{16,64}$/.test(id)) {
+    const a = new Uint8Array(18);
+    crypto.getRandomValues(a);
+    id = Array.from(a, (b) => b.toString(16).padStart(2, '0')).join('');
+    store.set('cc_client', id);
+  }
+  return id;
+}
+const CID = makeClientId();
+
+async function api(method, url, body) {
+  const r = await fetch(url, {
+    method,
+    headers: { 'content-type': 'application/json', 'x-client': CID },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!r.ok) { const e = new Error('HTTP ' + r.status); e.status = r.status; throw e; }
+  return r.json();
+}
+
+const S = {
+  reqId: Number(store.get('cc_req')) || null,
+  lastId: 0,
+  stream: null,
+  facing: 'environment',
+  attachment: null,
+  voice: store.get('cc_voice') === '1',
+  sending: 0,
+  waitingReply: false,
+  aiEnabled: true,
+  lastSpoken: '',
+  outbox: [],
+};
+
+/* ---------------------------------------------------------------- helpers */
+const icon = (name, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="/icons.svg#${name}"/></svg>`;
+const fmtTime = (ts) => new Date(ts * 1000).toLocaleTimeString('kk-KZ', { hour: '2-digit', minute: '2-digit' });
+const MONTHS = ['қаң', 'ақп', 'нау', 'сәу', 'мам', 'мау', 'шіл', 'там', 'қыр', 'қаз', 'қар', 'жел'];
+const fmtDate = (ts) => {
+  const d = new Date(ts * 1000);
+  return `${d.getDate()} ${MONTHS[d.getMonth()]}, ${fmtTime(ts)}`;
+};
+
+let toastTimer;
+function toast(text) {
+  const t = $('#toast');
+  t.textContent = text;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, 2600);
+}
+function announce(text) { $('#sr-live').textContent = ''; setTimeout(() => { $('#sr-live').textContent = text; }, 50); }
+
+let audioCtx;
+function beep(freq = 660, ms = 120, times = 1) {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    for (let i = 0; i < times; i++) {
+      const o = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      const t0 = audioCtx.currentTime + i * (ms / 1000 + 0.08);
+      o.frequency.value = freq;
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(0.15, t0 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + ms / 1000);
+      o.connect(g).connect(audioCtx.destination);
+      o.start(t0);
+      o.stop(t0 + ms / 1000 + 0.02);
+    }
+  } catch { /* no audio */ }
+}
+function buzz(p) { try { navigator.vibrate && navigator.vibrate(p); } catch { /* ignore */ } }
+
+/* ---------------------------------------------------------------- speech */
+function pickVoice(lang) {
+  const voices = (window.speechSynthesis && speechSynthesis.getVoices()) || [];
+  return voices.find((v) => v.lang.toLowerCase().startsWith(lang)) || null;
+}
+function speak(text) {
+  if (!window.speechSynthesis || !text) return;
+  speechSynthesis.cancel();
+  const kazakh = /[әғқңөұүһі]/i.test(text);
+  const u = new SpeechSynthesisUtterance(text);
+  const v = (kazakh && pickVoice('kk')) || pickVoice('ru');
+  if (v) { u.voice = v; u.lang = v.lang; } else { u.lang = kazakh ? 'kk-KZ' : 'ru-RU'; }
+  u.rate = 0.95;
+  speechSynthesis.speak(u);
+  S.lastSpoken = text;
+}
+if (window.speechSynthesis) speechSynthesis.onvoiceschanged = () => {};
+
+/* ---------------------------------------------------------------- camera */
+function showCamOff(text) {
+  $('#cam-off-text').textContent = text || 'Камера өшірулі';
+  $('#cam-off').hidden = false;
+}
+async function startCamera() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    showCamOff('Бұл браузерде камера жұмыс істемейді. Галереядан сурет таңдауға болады.');
+    return false;
+  }
+  try {
+    if (S.stream) S.stream.getTracks().forEach((t) => t.stop());
+    S.stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: S.facing, width: { ideal: 1280 }, height: { ideal: 960 } },
+      audio: false,
+    });
+    $('#video').srcObject = S.stream;
+    $('#cam-off').hidden = true;
+    return true;
+  } catch (e) {
+    showCamOff(e && e.name === 'NotAllowedError'
+      ? 'Камераға рұқсат жоқ. Адрес жолындағы құлып белгісінен рұқсат беріңіз.'
+      : 'Камера табылмады. Галереядан сурет таңдауға болады.');
+    return false;
+  }
+}
+
+function resizeToDataUrl(source, w, h) {
+  const max = 1280;
+  const k = Math.min(1, max / Math.max(w, h));
+  const c = document.createElement('canvas');
+  c.width = Math.round(w * k);
+  c.height = Math.round(h * k);
+  c.getContext('2d').drawImage(source, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.82);
+}
+function capturePhoto() {
+  const v = $('#video');
+  if (!S.stream || !v.videoWidth) return null;
+  $('.camera').classList.remove('flash');
+  void $('.camera').offsetWidth;
+  $('.camera').classList.add('flash');
+  beep(1200, 60);
+  return resizeToDataUrl(v, v.videoWidth, v.videoHeight);
+}
+function setAttachment(dataUrl) {
+  S.attachment = dataUrl;
+  $('#attach').hidden = !dataUrl;
+  if (dataUrl) { $('#attach-img').src = dataUrl; $('#text').focus(); }
+}
+function loadFile(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => { resolve(resizeToDataUrl(img, img.naturalWidth, img.naturalHeight)); URL.revokeObjectURL(img.src); };
+    img.onerror = reject;
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+/* ---------------------------------------------------------------- voice recording (WAV, works with Gemini) */
+const Rec = {
+  active: false,
+  async start() {
+    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const src = this.ctx.createMediaStreamSource(this.stream);
+    this.proc = this.ctx.createScriptProcessor(4096, 1, 1);
+    this.chunks = [];
+    this.proc.onaudioprocess = (e) => this.chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+    src.connect(this.proc);
+    this.proc.connect(this.ctx.destination);
+    this.rate = this.ctx.sampleRate;
+    this.started = Date.now();
+    this.active = true;
+  },
+  async stop() {
+    if (!this.active) return null;
+    this.active = false;
+    this.proc.disconnect();
+    this.stream.getTracks().forEach((t) => t.stop());
+    await this.ctx.close();
+    const seconds = (Date.now() - this.started) / 1000;
+    if (seconds < 0.8) return null;
+    const len = this.chunks.reduce((n, c) => n + c.length, 0);
+    const all = new Float32Array(len);
+    let o = 0;
+    for (const c of this.chunks) { all.set(c, o); o += c.length; }
+    const wav = encodeWav(downsample(all, this.rate, 16000), 16000);
+    return { dataUrl: await blobToDataUrl(wav), seconds };
+  },
+  cancel() {
+    if (!this.active) return;
+    this.active = false;
+    try { this.proc.disconnect(); this.stream.getTracks().forEach((t) => t.stop()); this.ctx.close(); } catch { /* ignore */ }
+  },
+};
+function downsample(buf, from, to) {
+  if (to >= from) return buf;
+  const ratio = from / to;
+  const out = new Float32Array(Math.floor(buf.length / ratio));
+  for (let i = 0; i < out.length; i++) {
+    const start = Math.floor(i * ratio);
+    const end = Math.min(buf.length, Math.floor((i + 1) * ratio));
+    let sum = 0;
+    for (let j = start; j < end; j++) sum += buf[j];
+    out[i] = sum / Math.max(1, end - start);
+  }
+  return out;
+}
+function encodeWav(samples, rate) {
+  const b = new ArrayBuffer(44 + samples.length * 2);
+  const v = new DataView(b);
+  const w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  w(0, 'RIFF'); v.setUint32(4, 36 + samples.length * 2, true); w(8, 'WAVE');
+  w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  w(36, 'data'); v.setUint32(40, samples.length * 2, true);
+  for (let i = 0; i < samples.length; i++) {
+    const s = Math.max(-1, Math.min(1, samples[i]));
+    v.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+  }
+  return new Blob([b], { type: 'audio/wav' });
+}
+function blobToDataUrl(blob) {
+  return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(blob); });
+}
+
+let recTimer;
+async function startRecording() {
+  try {
+    await Rec.start();
+  } catch {
+    toast('Микрофонға рұқсат жоқ. Адрес жолындағы құлып белгісінен рұқсат беріңіз.');
+    if (S.voice) speak('Микрофонға рұқсат жоқ.');
+    return false;
+  }
+  buzz(40);
+  beep(880, 90);
+  $('#mic').classList.add('recording');
+  $('#v-talk').classList.add('recording');
+  $('#v-talk-lbl').innerHTML = 'Тыңдап тұрмын…<br>Жіберу үшін басыңыз';
+  $('#v-talk').setAttribute('aria-label', 'Жазып жатыр. Жіберу үшін қайта басыңыз');
+  if (!S.voice) { $('#rec').hidden = false; $('#composer').hidden = true; }
+  const tick = () => {
+    const s = Math.floor((Date.now() - Rec.started) / 1000);
+    $('#rec-time').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    if (s >= 120) finishRecording(true);
+  };
+  tick();
+  recTimer = setInterval(tick, 500);
+  return true;
+}
+function resetRecUi() {
+  clearInterval(recTimer);
+  $('#mic').classList.remove('recording');
+  $('#v-talk').classList.remove('recording');
+  $('#v-talk-lbl').innerHTML = 'Басып,<br>сөйлеңіз';
+  $('#v-talk').setAttribute('aria-label', 'Сөйлеу үшін басыңыз');
+  $('#rec').hidden = true;
+  $('#composer').hidden = false;
+}
+async function finishRecording(sendIt) {
+  if (!Rec.active) return;
+  resetRecUi();
+  if (!sendIt) { Rec.cancel(); return; }
+  const r = await Rec.stop();
+  beep(520, 90);
+  buzz([30, 60, 30]);
+  if (!r) { toast('Тым қысқа болды. Тағы бір рет көріңіз.'); if (S.voice) speak('Тым қысқа болды. Тағы бір рет басып, сөйлеңіз.'); return; }
+  send({ voice: r.dataUrl });
+}
+
+/* ---------------------------------------------------------------- messages */
+const GREETING = 'Сәлеметсіз бе! Не болғанын жазыңыз, суретке түсіріңіз немесе микрофонды басып айтыңыз. ИИ көмекші бірден жауап береді, қажет болса адам қосылады. Бір жерге бару керек болса, мысалы «ең жақын дәріхана қайда?» деп жазыңыз.';
+
+function clearMessages() {
+  $('#messages').innerHTML = '';
+  S.lastId = 0;
+  addBubble({ who: 'ai', text: GREETING, local: true });
+}
+
+function addBubble(m) {
+  const box = $('#messages');
+  if (m.id && box.querySelector(`[data-mid="${m.id}"]`)) return null;
+  const mine = m.who === 'client';
+  const el = document.createElement('div');
+  el.className = `msg ${mine ? 'me' : 'them'} ${m.who === 'admin' ? 'admin' : ''}`;
+  if (m.id) el.dataset.mid = m.id;
+  if (!mine) {
+    const who = document.createElement('div');
+    who.className = 'who';
+    who.innerHTML = m.who === 'admin' ? `${icon('admin')}Әкімші` : `${icon('ai')}ИИ көмекші`;
+    el.append(who);
+  }
+  const b = document.createElement('div');
+  b.className = 'bubble';
+  if (m.photo) {
+    const img = document.createElement('img');
+    img.src = m.photo.startsWith('data:') ? m.photo : '/media/' + m.photo;
+    img.alt = 'Жіберілген сурет';
+    img.onclick = () => window.open(img.src, '_blank');
+    b.append(img);
+  }
+  if (m.voice) {
+    const a = document.createElement('audio');
+    a.controls = true;
+    a.preload = 'none';
+    a.src = m.voice.startsWith('data:') ? m.voice : '/media/' + m.voice;
+    a.setAttribute('aria-label', 'Дауыстық хабарлама');
+    b.append(a);
+  }
+  if (m.text) b.append(document.createTextNode(m.text));
+  el.append(b);
+  if (m.nav && !mine) {
+    const ru = /[а-я]/i.test(m.text || '') && !/[әғқңөұүһі]/i.test(m.text || '');
+    const nb = document.createElement('button');
+    nb.className = 'nav-btn';
+    nb.innerHTML = `${icon('route')}<span>${ru ? 'Показать дорогу' : 'Жол көрсету'}</span>${icon('next')}`;
+    nb.onclick = () => window.openNav && window.openNav(m.nav);
+    el.append(nb);
+  }
+  const meta = document.createElement('div');
+  meta.className = 'meta';
+  meta.textContent = m.ts ? fmtTime(m.ts) : '';
+  el.append(meta);
+  box.append(el);
+  box.scrollTop = box.scrollHeight;
+  return el;
+}
+
+function setTyping(show, text) {
+  $('#typing').hidden = !show;
+  if (text) $('#typing-text').textContent = text;
+}
+
+function setVoiceText(text) {
+  $('#v-last').textContent = text;
+}
+
+/* ---------------------------------------------------------------- sending */
+async function send({ text, photo, voice }) {
+  text = (text || '').trim();
+  if (!text && !photo && !voice) return;
+  const el = addBubble({ who: 'client', text, photo, voice });
+  el.classList.add('pending');
+  el.querySelector('.meta').textContent = 'Жіберіліп жатыр…';
+  const item = { body: { text, photo, voice, voice_mode: S.voice }, el };
+  await deliver(item);
+}
+
+async function deliver(item) {
+  S.sending++;
+  try {
+    let res;
+    if (!S.reqId) {
+      res = await api('POST', '/api/requests', item.body);
+      S.reqId = res.id;
+      store.set('cc_req', String(res.id));
+    } else {
+      try {
+        res = await api('POST', `/api/requests/${S.reqId}/messages`, item.body);
+      } catch (e) {
+        if (e.status !== 404) throw e;
+        res = await api('POST', '/api/requests', item.body);
+        S.reqId = res.id;
+        store.set('cc_req', String(res.id));
+      }
+    }
+    item.el.dataset.mid = res.message_id;
+    item.el.classList.remove('pending', 'failed');
+    item.el.querySelector('.meta').innerHTML = `${icon('check')}Жіберілді`;
+    S.outbox = S.outbox.filter((x) => x !== item);
+    if (!S.outbox.length) $('#note').hidden = true;
+    S.waitingReply = true;
+    if (S.aiEnabled) setTyping(true, 'ИИ жазып жатыр…');
+    if (S.voice) { setVoiceText('Жіберілді. Жауап дайындалып жатыр…'); announce('Жіберілді'); }
+  } catch {
+    item.el.classList.add('failed');
+    item.el.querySelector('.meta').textContent = 'Жіберілмеді, қайта жібереміз…';
+    if (!S.outbox.includes(item)) S.outbox.push(item);
+    $('#note').innerHTML = icon('offline') + 'Интернет жоқ сияқты. Хабарламаңыз сақталды, байланыс болғанда өзі жіберіледі.';
+    $('#note').hidden = false;
+    if (S.voice) speak('Интернет жоқ сияқты. Хабарламаңыз сақталды, қайта жібереміз.');
+  } finally {
+    S.sending--;
+  }
+  poll();
+}
+setInterval(() => {
+  if (S.outbox.length && !S.sending) deliver(S.outbox[0]);
+}, 5000);
+
+/* ---------------------------------------------------------------- polling */
+let polling = false;
+async function poll() {
+  if (!S.reqId || polling || S.sending) return;
+  polling = true;
+  try {
+    const d = await api('GET', `/api/requests/${S.reqId}?after=${S.lastId}`);
+    S.aiEnabled = !!d.request.ai_enabled;
+    let replied = null;
+    for (const m of d.messages) {
+      S.lastId = Math.max(S.lastId, m.id);
+      if (addBubble(m) && m.who !== 'client') replied = m;
+    }
+    if (replied) {
+      S.waitingReply = false;
+      beep(740, 110, 2);
+      buzz(60);
+      if (S.voice) { setVoiceText(replied.text || ''); speak(replied.text || ''); }
+    }
+    const last = d.messages.length ? d.messages[d.messages.length - 1] : null;
+    if (last) S.waitingReply = last.who === 'client';
+    if (d.request.ai_busy) setTyping(true, 'ИИ жазып жатыр…');
+    else if (S.waitingReply && !S.aiEnabled) setTyping(true, 'Әкімші жақын арада жауап береді…');
+    else if (S.waitingReply) setTyping(true, 'ИИ жазып жатыр…');
+    else setTyping(false);
+  } catch (e) {
+    if (e.status === 404) { S.reqId = null; store.del('cc_req'); clearMessages(); }
+  } finally {
+    polling = false;
+  }
+}
+setInterval(poll, 2000);
+
+async function openRequest(id) {
+  S.reqId = id;
+  if (id) store.set('cc_req', String(id)); else store.del('cc_req');
+  clearMessages();
+  setTyping(false);
+  S.waitingReply = false;
+  await poll();
+}
+
+/* ---------------------------------------------------------------- history drawer */
+const STATUS_ICON = { new: 'clock', ai_answered: 'ai', admin_answered: 'check-circle' };
+const STATUS = {
+  new: 'Жауап күтілуде',
+  ai_answered: 'ИИ жауап берді',
+  admin_answered: 'Әкімші жауап берді',
+};
+async function openDrawer() {
+  $('#drawer').hidden = false;
+  $('#drawer-bg').hidden = false;
+  const list = $('#req-list');
+  list.innerHTML = '<li class="empty">Жүктеліп жатыр…</li>';
+  $('#drawer-x').focus();
+  try {
+    const d = await api('GET', '/api/requests');
+    list.innerHTML = '';
+    if (!d.requests.length) {
+      list.innerHTML = '<li class="empty">Әзірге өтініш жоқ. Бірінші хабарламаңызды жіберіңіз.</li>';
+      if (S.voice) speak('Әзірге өтініш жоқ.');
+      return;
+    }
+    for (const r of d.requests) {
+      const li = document.createElement('li');
+      const b = document.createElement('button');
+      if (r.id === S.reqId) b.className = 'current';
+      const preview = r.first_text || (r.kind === 'voice' ? 'Дауыстық хабарлама' : r.kind === 'photo' ? 'Сурет' : '');
+      b.innerHTML = `<span class="req-top"><span>Өтініш №${r.id}</span><span class="req-date">${fmtDate(r.created)}</span></span>
+        <span class="req-text"></span><span class="badge ${r.status}">${icon(STATUS_ICON[r.status] || 'clock')}${STATUS[r.status] || r.status}</span>`;
+      b.querySelector('.req-text').textContent = preview;
+      b.setAttribute('aria-label', `Өтініш нөмір ${r.id}. ${STATUS[r.status] || ''}. ${preview}`);
+      b.onclick = () => { closeDrawer(); openRequest(r.id); if (S.voice) speak(`Өтініш нөмір ${r.id} ашылды.`); };
+      li.append(b);
+      list.append(li);
+    }
+    if (S.voice) speak(`${d.requests.length} өтініш бар. ${d.requests.slice(0, 3).map((r) => `Нөмір ${r.id}: ${(STATUS[r.status] || '')}`).join('. ')}`);
+  } catch {
+    list.innerHTML = '<li class="empty">Жүктелмеді. Интернетті тексеріп, қайта ашыңыз.</li>';
+  }
+}
+function closeDrawer() { $('#drawer').hidden = true; $('#drawer-bg').hidden = true; $('#history-btn').focus(); }
+
+/* ---------------------------------------------------------------- voice mode */
+function setVoiceMode(on, intro) {
+  S.voice = on;
+  store.set('cc_voice', on ? '1' : '0');
+  document.body.classList.toggle('voice', on);
+  $('#voice-panel').hidden = !on;
+  $('#mode-btn').setAttribute('aria-pressed', String(on));
+  $('#mode-lbl').textContent = on ? 'Мәтін' : 'Дауыс';
+  $('#mode-btn').setAttribute('aria-label', on ? 'Қалыпты режимге оралу' : 'Дауыстық режим');
+  if (on && intro) {
+    const t = 'Дауыстық режим қосулы. Экранның ортасындағы үлкен ашық жасыл батырманы басып, сөйлеңіз. Біткен соң қайта басыңыз, хабарлама жіберіледі. Жауапты дауыстап оқимын.';
+    setVoiceText(t);
+    speak(t);
+    $('#v-talk').focus();
+  } else if (!on && window.speechSynthesis) {
+    speechSynthesis.cancel();
+  }
+}
+
+/* ---------------------------------------------------------------- call (WebRTC) */
+const Call = { pc: null, id: null, timer: null, ring: null, started: 0, mic: null };
+
+function waitIce(pc) {
+  return new Promise((res) => {
+    if (pc.iceGatheringState === 'complete') return res();
+    const t = setTimeout(res, 2500);
+    pc.addEventListener('icegatheringstatechange', () => {
+      if (pc.iceGatheringState === 'complete') { clearTimeout(t); res(); }
+    });
+  });
+}
+function callUi(title, sub) {
+  $('#call').hidden = false;
+  $('#call-title').textContent = title;
+  $('#call-sub').textContent = sub || '';
+  announce(title + '. ' + (sub || ''));
+}
+async function startCall() {
+  if (!window.RTCPeerConnection || !navigator.mediaDevices) {
+    toast('Бұл браузерден қоңырау шалу мүмкін емес. Чатқа жазыңыз.');
+    return;
+  }
+  callUi('Қоңырау шалынып жатыр…', 'Әкімші жауап бергенше күтіңіз');
+  $('#call-time').hidden = true;
+  $('#call-end').focus();
+  try {
+    Call.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    Call.pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+    Call.mic.getTracks().forEach((t) => Call.pc.addTrack(t, Call.mic));
+    Call.pc.ontrack = (e) => { $('#remote').srcObject = e.streams[0]; };
+    Call.pc.onconnectionstatechange = () => {
+      if (['failed', 'disconnected'].includes(Call.pc && Call.pc.connectionState)) {
+        endCall('Байланыс үзілді', 'Интернет әлсіз болуы мүмкін. Қайта қоңырау шалып көріңіз немесе чатқа жазыңыз.');
+      }
+    };
+    await Call.pc.setLocalDescription(await Call.pc.createOffer());
+    await waitIce(Call.pc);
+    const r = await api('POST', '/api/calls', { offer: Call.pc.localDescription.sdp, req: S.reqId, voice_mode: S.voice });
+    Call.id = r.id;
+    Call.ring = setInterval(() => beep(440, 400), 2500);
+    beep(440, 400);
+    Call.timer = setInterval(pollCall, 1500);
+  } catch (e) {
+    const denied = e && e.name === 'NotAllowedError';
+    endCall('Қоңырау шалынбады', denied ? 'Микрофонға рұқсат беріңіз (адрес жолындағы құлып белгісі).' : 'Интернетті тексеріп, қайта көріңіз.');
+  }
+}
+async function pollCall() {
+  if (!Call.id) return;
+  try {
+    const d = await api('GET', `/api/calls/${Call.id}`);
+    if (d.status === 'active' && d.answer && Call.pc && !Call.pc.currentRemoteDescription) {
+      clearInterval(Call.ring);
+      await Call.pc.setRemoteDescription({ type: 'answer', sdp: d.answer });
+      Call.started = Date.now();
+      callUi('Сөйлесіп жатырсыз', 'Әкімші қосылды');
+      $('#call-time').hidden = false;
+      buzz(80);
+    } else if (d.status === 'declined' || d.status === 'missed') {
+      endCall('Қазір ешкім бос емес', 'ИИ көмекші чатта жауап береді, әкімші кейін хабарласады.');
+    } else if (d.status === 'ended') {
+      endCall('Қоңырау аяқталды', 'Рақмет! Чатта жазысуды жалғастыра аласыз.');
+    }
+    if (Call.started) {
+      const s = Math.floor((Date.now() - Call.started) / 1000);
+      $('#call-time').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    }
+  } catch { /* keep trying */ }
+}
+function endCall(title, sub) {
+  clearInterval(Call.timer);
+  clearInterval(Call.ring);
+  if (Call.id) api('POST', `/api/calls/${Call.id}/end`).catch(() => {});
+  if (Call.pc) { try { Call.pc.close(); } catch { /* ignore */ } }
+  if (Call.mic) Call.mic.getTracks().forEach((t) => t.stop());
+  Object.assign(Call, { pc: null, id: null, started: 0, mic: null });
+  if (title) {
+    callUi(title, sub);
+    $('#call-time').hidden = true;
+    if (S.voice) speak(title + '. ' + (sub || ''));
+    setTimeout(() => { $('#call').hidden = true; }, 3500);
+  } else {
+    $('#call').hidden = true;
+  }
+}
+
+/* ---------------------------------------------------------------- start */
+async function enterApp(cameraOk) {
+  store.set('cc_started', '1');
+  $('#welcome').hidden = true;
+  $('#denied').hidden = true;
+  $('#app').hidden = false;
+  if (!cameraOk) showCamOff();
+  clearMessages();
+  if (S.reqId) await poll();
+}
+
+async function askPermissions() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    await enterApp(false);
+    showCamOff('Бұл браузерде камера жұмыс істемейді. Галереядан сурет таңдауға болады.');
+    return;
+  }
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: S.facing, width: { ideal: 1280 }, height: { ideal: 960 } },
+      audio: true,
+    });
+    s.getAudioTracks().forEach((t) => t.stop());
+    S.stream = new MediaStream(s.getVideoTracks());
+    $('#video').srcObject = S.stream;
+    $('#cam-off').hidden = true;
+    await enterApp(true);
+  } catch (e) {
+    if (e && e.name === 'NotFoundError') {
+      await enterApp(false);
+      showCamOff('Камера табылмады. Галереядан сурет таңдауға болады.');
+    } else {
+      $('#welcome').hidden = true;
+      $('#denied').hidden = false;
+      $('#retry').focus();
+    }
+  }
+}
+
+async function init() {
+  setVoiceMode(S.voice, false);
+  if (store.get('cc_started') === '1') {
+    $('#welcome').hidden = true;
+    let state = 'prompt';
+    try { state = (await navigator.permissions.query({ name: 'camera' })).state; } catch { /* not supported */ }
+    await enterApp(false);
+    if (state === 'granted') await startCamera();
+    else showCamOff(state === 'denied'
+      ? 'Камераға рұқсат жоқ. Адрес жолындағы құлып белгісінен рұқсат беріңіз.'
+      : 'Камера өшірулі');
+  }
+}
+
+/* ---------------------------------------------------------------- events */
+$('#allow').onclick = askPermissions;
+$('#retry').onclick = askPermissions;
+$('#skip').onclick = () => enterApp(false);
+$('#continue').onclick = () => enterApp(false);
+$('#voice-start').onclick = async () => { setVoiceMode(true, false); await askPermissions(); setVoiceMode(true, true); };
+$('#cam-retry').onclick = startCamera;
+
+$('#shutter').onclick = () => {
+  const p = capturePhoto();
+  if (p) { setAttachment(p); toast('Сурет дайын. Мәтін қосып, жіберіңіз'); }
+  else toast('Камера қосылмаған. Галереядан таңдаңыз');
+};
+$('#flip').onclick = async () => { S.facing = S.facing === 'environment' ? 'user' : 'environment'; await startCamera(); };
+$('#file').onchange = async (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  try {
+    const p = await loadFile(f);
+    if (S.voice) { send({ photo: p, text: 'Суретте не бар? Сипаттап беріңізші.' }); speak('Сурет жіберілді.'); }
+    else setAttachment(p);
+  } catch { toast('Бұл суретті ашу мүмкін болмады'); }
+};
+$('#attach-x').onclick = () => setAttachment(null);
+
+const ta = $('#text');
+ta.addEventListener('input', () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 140) + 'px'; });
+ta.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey && window.matchMedia('(min-width: 820px)').matches) {
+    e.preventDefault();
+    $('#composer').requestSubmit();
+  }
+});
+$('#composer').onsubmit = (e) => {
+  e.preventDefault();
+  const text = ta.value;
+  if (!text.trim() && !S.attachment) { ta.focus(); return; }
+  send({ text, photo: S.attachment });
+  ta.value = '';
+  ta.style.height = 'auto';
+  setAttachment(null);
+};
+
+$('#mic').onclick = () => (Rec.active ? finishRecording(true) : startRecording());
+$('#rec-send').onclick = () => finishRecording(true);
+$('#rec-cancel').onclick = () => finishRecording(false);
+
+$('#v-talk').onclick = () => {
+  if (window.speechSynthesis) speechSynthesis.cancel();
+  return Rec.active ? finishRecording(true) : startRecording();
+};
+$('#v-photo').onclick = () => {
+  const p = capturePhoto();
+  if (!p) { speak('Камера қосылмаған. Алдымен камераға рұқсат беріңіз.'); startCamera(); return; }
+  send({ photo: p, text: 'Суретте не бар? Сипаттап беріңізші.' });
+  speak('Сурет жіберілді. Сипаттамасын күтіңіз.');
+};
+$('#v-repeat').onclick = () => speak(S.lastSpoken || $('#v-last').textContent);
+$('#mode-btn').onclick = () => setVoiceMode(!S.voice, !S.voice);
+
+$('#history-btn').onclick = openDrawer;
+$('#drawer-x').onclick = closeDrawer;
+$('#drawer-bg').onclick = closeDrawer;
+$('#new-req').onclick = () => {
+  closeDrawer();
+  openRequest(null);
+  toast('Жаңа өтініш. Не болғанын жазыңыз');
+  if (S.voice) speak('Жаңа өтініш. Батырманы басып, сөйлеңіз.');
+};
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#drawer').hidden) closeDrawer(); });
+
+$('#call-btn').onclick = startCall;
+$('#call-end').onclick = () => endCall('Қоңырау аяқталды', 'Чатта жазысуды жалғастыра аласыз.');
+
+window.addEventListener('online', () => { if (S.outbox.length) deliver(S.outbox[0]); });
+
+init();

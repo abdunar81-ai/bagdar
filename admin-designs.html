@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="kk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Бағдар — admin design options</title>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&family=Montserrat:wght@600;700;800&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#e9eae6;font:15px/1.5 Onest,system-ui,sans-serif;color:#23272e;padding:32px 24px 80px}
+.page-h{max-width:1180px;margin:0 auto 26px}
+.page-h h1{font:800 28px Montserrat;margin:0 0 4px}
+.page-h p{margin:0;color:#5f646b}
+.opt{max-width:1180px;margin:0 auto 46px}
+.opt-h{display:flex;align-items:baseline;gap:12px;margin-bottom:12px}
+.opt-h b{font:800 20px Montserrat}
+.opt-h em{font-style:normal;background:#23272e;color:#fff;border-radius:6px;padding:2px 9px;font:700 13px Montserrat}
+.opt-h span{color:#5f646b}
+.i{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+
+/* ---------- shared mockup structure ---------- */
+.m{--r:10px;height:600px;display:flex;flex-direction:column;border-radius:14px;overflow:hidden;background:var(--page);color:var(--text);box-shadow:0 10px 30px rgba(0,0,0,.12);font-family:var(--font,Onest)}
+.m .top{display:flex;align-items:center;gap:10px;padding:12px 18px;background:var(--bar);border-bottom:1px solid var(--line);color:var(--bar-text,var(--text))}
+.m .logo{width:32px;height:32px;border-radius:9px;display:flex;align-items:center;justify-content:center;background:var(--acc-bg);color:var(--acc-ink)}
+.m .ttl{font:700 16px var(--head,Montserrat)}
+.m .cnt{color:var(--muted);font-size:13px}
+.m .sp{flex:1}
+.m .pill{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 13px;border-radius:999px;border:1px solid var(--line);background:var(--card);font-size:13px;font-weight:500;color:var(--text)}
+.m .pill.on{background:var(--acc-bg);border-color:var(--acc-line);color:var(--acc-ink)}
+.m .body{flex:1;min-height:0;display:flex}
+.m .list{width:340px;flex:none;padding:14px;display:flex;flex-direction:column;gap:10px;border-right:1px solid var(--line);background:var(--list-bg,var(--page))}
+.m .search{display:flex;align-items:center;gap:8px;height:40px;padding:0 12px;border-radius:var(--r);border:1px solid var(--line);background:var(--card);color:var(--muted);font-size:14px}
+.m .filters{display:flex;gap:6px}
+.m .filters .pill{height:30px;padding:0 12px}
+.m .item{display:grid;grid-template-columns:40px 1fr auto;gap:2px 10px;align-items:center;padding:10px 12px;border-radius:var(--r);background:var(--card);border:1px solid var(--line)}
+.m .item .k{grid-row:span 2;width:40px;height:40px;border-radius:10px;display:flex;align-items:center;justify-content:center;background:var(--soft);color:var(--muted)}
+.m .item.new .k{background:var(--acc-bg);color:var(--acc-ink)}
+.m .item .t{font-weight:600;font-size:14px;display:flex;gap:6px;align-items:center}
+.m .item .d{font-size:12px;color:var(--muted)}
+.m .item .p{grid-column:2/4;font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.m .item.sel{border-color:var(--acc-line);box-shadow:inset 3px 0 0 var(--acc)}
+.m .tag{font-size:11px;font-weight:600;border-radius:999px;padding:1px 8px;background:var(--new-bg);color:var(--new-ink)}
+.m .tag.call{background:var(--call-bg);color:var(--call-ink)}
+.m .conv{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--conv-bg,var(--card))}
+.m .ch{display:flex;align-items:center;gap:10px;padding:14px 20px;border-bottom:1px solid var(--line)}
+.m .ch b{font:700 17px var(--head,Montserrat);display:block}
+.m .ch small{color:var(--muted);font-size:12px}
+.m .msgs{flex:1;padding:16px 20px;display:flex;flex-direction:column;gap:12px;overflow:hidden}
+.m .msg{max-width:70%;display:flex;flex-direction:column;gap:3px}
+.m .msg .who{font-size:12px;color:var(--muted);display:flex;gap:5px;align-items:center}
+.m .msg .who .i{width:14px;height:14px}
+.m .bub{padding:10px 14px;border-radius:14px;background:var(--b-client);color:var(--text)}
+.m .msg.r{align-self:flex-end;align-items:flex-end}
+.m .msg.ai .bub{background:var(--b-ai);border-top-right-radius:4px}
+.m .msg.me .bub{background:var(--b-me);color:var(--b-me-ink,var(--text))}
+.m .msg.c .bub{border-top-left-radius:4px}
+.m .navcard{display:flex;gap:10px;align-items:center;padding:10px 14px;border-radius:12px;border:1px dashed var(--line);color:var(--muted);font-size:13px}
+.m .comp{display:flex;gap:8px;padding:12px 20px 16px}
+.m .comp .in{flex:1;height:46px;border-radius:12px;border:1px solid var(--line);background:var(--card);display:flex;align-items:center;padding:0 14px;color:var(--muted);font-size:14px}
+.m .comp .send{width:46px;height:46px;border-radius:12px;background:var(--send);color:var(--send-ink);display:flex;align-items:center;justify-content:center}
+.m .callbar{display:flex;align-items:center;gap:12px;padding:10px 18px;background:var(--cb-bg);color:var(--cb-ink);font-size:14px}
+.m .callbar .ring{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--cb-acc);color:var(--cb-bg)}
+.m .callbar b{font-weight:700}
+.m .callbar .btn{height:34px;padding:0 14px;border-radius:999px;display:inline-flex;align-items:center;gap:6px;font-weight:600;font-size:13px}
+.m .callbar .ans{background:var(--cb-acc);color:var(--cb-bg)}
+.m .callbar .dec{border:1px solid currentColor;opacity:.8}
+
+/* ---------- A: Тыныш (live now) ---------- */
+.A{--page:#f4f5f2;--bar:#fff;--card:#fff;--line:#e2e4df;--text:#23272e;--muted:#6b7078;--soft:#f1f2ee;
+   --acc:#6f9a3c;--acc-bg:#e6f2d4;--acc-line:#c5dea3;--acc-ink:#36571a;--new-bg:#fbe7e6;--new-ink:#a8322e;--call-bg:#fbf0d9;--call-ink:#7a5300;
+   --b-client:#f1f2ee;--b-ai:#eef3fb;--b-me:#e6f2d4;--b-me-ink:#36571a;--send:#4f7a26;--send-ink:#fff;--cb-bg:#2b3a22;--cb-ink:#fff;--cb-acc:#cfe8a9}
+
+/* ---------- B: Түнгі (dark) ---------- */
+.B{--page:#14181e;--bar:#191e25;--card:#1d232b;--list-bg:#161b21;--conv-bg:#181d24;--line:#2a313a;--text:#e3e6ea;--muted:#8d96a1;--soft:#252c35;
+   --acc:#8fc46a;--acc-bg:#243323;--acc-line:#3b5434;--acc-ink:#b5e092;--new-bg:#3a2224;--new-ink:#f2a5a2;--call-bg:#3a3020;--call-ink:#f0cd8a;
+   --b-client:#252c35;--b-ai:#1f2b3b;--b-me:#2a3b24;--b-me-ink:#cbeab0;--send:#8fc46a;--send-ink:#12180f;--cb-bg:#0f1317;--cb-ink:#e3e6ea;--cb-acc:#8fc46a}
+
+/* ---------- C: Қағаз (warm paper) ---------- */
+.C{--page:#f6f1e8;--bar:#fbf8f2;--card:#fffdf9;--line:#e6dccb;--text:#2f2a24;--muted:#857a6b;--soft:#f1e9db;
+   --acc:#c0623b;--acc-bg:#f6e2d6;--acc-line:#e7bfa8;--acc-ink:#8a3d1d;--new-bg:#c0623b;--new-ink:#fff;--call-bg:#efe4c4;--call-ink:#6b5418;
+   --b-client:#f1e9db;--b-ai:#eae6dc;--b-me:#f6e2d6;--b-me-ink:#6e2f13;--send:#2f2a24;--send-ink:#fffdf9;--cb-bg:#c0623b;--cb-ink:#fff;--cb-acc:#fff;
+   --head:Montserrat}
+.C .m, .m.C{--r:6px}
+.C .item{border-radius:6px}
+
+/* ---------- D: Панель (dashboard with sidebar and numbers) ---------- */
+.D{--page:#f5f7fb;--bar:#fff;--card:#fff;--line:#e3e8f0;--text:#1d2433;--muted:#6a7487;--soft:#eef2f8;
+   --acc:#2f6bff;--acc-bg:#e7eeff;--acc-line:#bcd0ff;--acc-ink:#1f4fd1;--new-bg:#e7eeff;--new-ink:#1f4fd1;--call-bg:#fde8e8;--call-ink:#b42318;
+   --b-client:#eef2f8;--b-ai:#f3f0ff;--b-me:#2f6bff;--b-me-ink:#fff;--send:#2f6bff;--send-ink:#fff;--cb-bg:#b42318;--cb-ink:#fff;--cb-acc:#fff}
+.D .wrap{flex:1;min-height:0;display:flex}
+.D .side{width:64px;flex:none;background:#1d2433;display:flex;flex-direction:column;align-items:center;gap:8px;padding:14px 0}
+.D .side .s{width:42px;height:42px;border-radius:11px;display:flex;align-items:center;justify-content:center;color:#9aa6bd}
+.D .side .s.on{background:#2f6bff;color:#fff}
+.D .side .s .i{width:20px;height:20px}
+.D .side .lg{background:#fff;color:#1d2433;margin-bottom:10px}
+.D .main{flex:1;min-width:0;display:flex;flex-direction:column}
+.D .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;padding:14px 18px 0}
+.D .st{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 14px}
+.D .st small{color:var(--muted);font-size:12px;display:block}
+.D .st b{font:700 22px Montserrat}
+.D .st b span{font:500 12px Onest;color:#12a150;margin-left:6px}
+.D .body{padding:14px 18px 18px;gap:14px}
+.D .list{border:1px solid var(--line);border-radius:12px;background:#fff;padding:0;gap:0;width:380px}
+.D .list .lh{display:flex;gap:6px;padding:12px;border-bottom:1px solid var(--line)}
+.D .row{display:grid;grid-template-columns:auto 1fr auto;gap:2px 10px;padding:11px 14px;border-bottom:1px solid var(--line);font-size:13px}
+.D .row .dot{grid-row:span 2;width:9px;height:9px;border-radius:50%;margin-top:6px;background:#c6cdd9}
+.D .row.new .dot{background:#2f6bff}
+.D .row.call .dot{background:#d92d20}
+.D .row b{font-weight:600;font-size:14px}
+.D .row .p{grid-column:2/4;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.D .row.sel{background:#f3f6ff;box-shadow:inset 3px 0 0 #2f6bff}
+.D .conv{border:1px solid var(--line);border-radius:12px;overflow:hidden}
+
+.note{max-width:1180px;margin:10px auto 0;display:grid;grid-template-columns:1fr 1fr;gap:10px 28px;color:#40454c;font-size:14px}
+.note div b{display:block;color:#23272e}
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+<!-- Camera chat icon set: 24px grid, 1.8 stroke, round caps. Colour comes from CSS (currentColor). -->
+
+<symbol id="logo" viewBox="0 0 24 24"><path d="M4 6.5A3.5 3.5 0 0 1 7.5 3h9A3.5 3.5 0 0 1 20 6.5v7a3.5 3.5 0 0 1-3.5 3.5H11l-4.5 3.5V17A2.5 2.5 0 0 1 4 14.5z"/><circle cx="12" cy="10" r="3"/><path d="M16.5 6.5h.01"/></symbol>
+<symbol id="history" viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1"/><path d="M3.5 4v4h4"/><path d="M12 7.5V12l3 2"/></symbol>
+<symbol id="phone" viewBox="0 0 24 24"><path d="M5 4h3l2 5-2.5 1.5a11 11 0 0 0 6 6L15 14l5 2v3a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></symbol>
+<symbol id="phone-ring" viewBox="0 0 24 24"><path d="M5 4h3l2 5-2.5 1.5a11 11 0 0 0 6 6L15 14l5 2v3a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/><path d="M15 3a6 6 0 0 1 6 6"/><path d="M15 6.5A2.5 2.5 0 0 1 17.5 9"/></symbol>
+<symbol id="phone-off" viewBox="0 0 24 24"><path d="M10.7 13.3a11 11 0 0 0 3.8 2.2L15 14l5 2v3a2 2 0 0 1-2 2A16 16 0 0 1 7.6 16.4"/><path d="M5.3 13.6A16 16 0 0 1 3 6a2 2 0 0 1 2-2h3l2 5-2 1.3"/><path d="M3 21L21 3"/></symbol>
+<symbol id="voice-mode" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6"/><path d="M18.5 6a8 8 0 0 1 0 12"/></symbol>
+<symbol id="camera" viewBox="0 0 24 24"><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h1.8l1.6-2h6.2l1.6 2h1.8A2.5 2.5 0 0 1 21 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/><circle cx="12" cy="13" r="3.8"/></symbol>
+<symbol id="camera-off" viewBox="0 0 24 24"><path d="M8.9 4h6.2l1.6 2h1.8A2.5 2.5 0 0 1 21 8.5v8.3"/><path d="M19.2 19.8a2.5 2.5 0 0 1-.7.2h-13A2.5 2.5 0 0 1 3 17.5v-9A2.5 2.5 0 0 1 5 6"/><path d="M14.5 15.6A3.8 3.8 0 0 1 9.3 10.3"/><path d="M3 3l18 18"/></symbol>
+<symbol id="gallery" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3.5"/><circle cx="9" cy="9.5" r="1.8"/><path d="M21 15.5l-4.5-4.5L7 20"/></symbol>
+<symbol id="flip" viewBox="0 0 24 24"><path d="M4.5 11a7.5 7.5 0 0 1 13.3-4.2L19.5 9"/><path d="M19.5 4v5h-5"/><path d="M19.5 13a7.5 7.5 0 0 1-13.3 4.2L4.5 15"/><path d="M4.5 20v-5h5"/></symbol>
+<symbol id="mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/></symbol>
+<symbol id="send" viewBox="0 0 24 24"><path d="M20.5 3.5L3.5 10.5l7 3 3 7z"/><path d="M20.5 3.5l-10 10"/></symbol>
+<symbol id="close" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
+<symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+<symbol id="ai" viewBox="0 0 24 24"><rect x="4" y="7.5" width="16" height="12" rx="4"/><path d="M12 7.5V4.5"/><circle cx="12" cy="3.5" r="1"/><path d="M9 12.5v1.5M15 12.5v1.5"/><path d="M10 16.5h4"/></symbol>
+<symbol id="admin" viewBox="0 0 24 24"><circle cx="12" cy="9" r="3.5"/><path d="M5 20.5a7 7 0 0 1 14 0"/><path d="M7.5 9.5V9a4.5 4.5 0 0 1 9 0v.5"/><path d="M16.5 9.5v.5a2.5 2.5 0 0 1-2.5 2.5h-1"/></symbol>
+<symbol id="user" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/></symbol>
+<symbol id="check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+<symbol id="check-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/></symbol>
+<symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5V12l3 2"/></symbol>
+<symbol id="repeat" viewBox="0 0 24 24"><path d="M16.5 2.5l3 3-3 3"/><path d="M4.5 11V9.5a4 4 0 0 1 4-4h11"/><path d="M7.5 21.5l-3-3 3-3"/><path d="M19.5 13v1.5a4 4 0 0 1-4 4h-11"/></symbol>
+<symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3"/></symbol>
+<symbol id="shield" viewBox="0 0 24 24"><path d="M12 3l7.5 3v5.5c0 4.8-3.2 8.2-7.5 9.5-4.3-1.3-7.5-4.7-7.5-9.5V6z"/><path d="M9 12l2 2 4-4"/></symbol>
+<symbol id="offline" viewBox="0 0 24 24"><path d="M5 12.5a10 10 0 0 1 4-2.6"/><path d="M14.5 9.9A10 10 0 0 1 19 12.5"/><path d="M8.5 16a5 5 0 0 1 7 0"/><path d="M2 9a15 15 0 0 1 4.3-2.8"/><path d="M11 5.1a15 15 0 0 1 11 3.9"/><path d="M12 19.5h.01"/><path d="M3 3l18 18"/></symbol>
+<symbol id="wave" viewBox="0 0 24 24"><path d="M4 10.5v3M8 7.5v9M12 4.5v15M16 8.5v7M20 10.5v3"/></symbol>
+<symbol id="message" viewBox="0 0 24 24"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-5 3.5V17A2.5 2.5 0 0 1 4 14.5z"/><path d="M8.5 9h7M8.5 12.5h4"/></symbol>
+<symbol id="bell" viewBox="0 0 24 24"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15z"/><path d="M10 21h4"/></symbol>
+<symbol id="bell-off" viewBox="0 0 24 24"><path d="M8.2 6.4A6 6 0 0 1 18 11v4"/><path d="M6 10.5v6L4.5 18H18"/><path d="M10 21h4"/><path d="M3 3l18 18"/></symbol>
+<symbol id="logout" viewBox="0 0 24 24"><path d="M14.5 4H18a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3.5"/><path d="M10 8l-4 4 4 4"/><path d="M6 12h10"/></symbol>
+<symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.3-4.3"/></symbol>
+<symbol id="headset" viewBox="0 0 24 24"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="3.5" y="13" width="4" height="7" rx="2"/><rect x="16.5" y="13" width="4" height="7" rx="2"/></symbol>
+<symbol id="sparkle" viewBox="0 0 24 24"><path d="M12 3.5l1.9 5.1 5.1 1.9-5.1 1.9L12 17.5l-1.9-5.1L5 10.5l5.1-1.9z"/><path d="M18.5 16.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/></symbol>
+
+<!-- Бағдар navigation icons -->
+<symbol id="route" viewBox="0 0 24 24"><circle cx="6" cy="18.5" r="2.5"/><path d="M18 9.5s-4-3.6-4-6.3a4 4 0 0 1 8 0c0 2.7-4 6.3-4 6.3z"/><path d="M8.5 18.5h6a3 3 0 0 0 0-6h-5a3 3 0 0 1 0-6H12"/></symbol>
+<symbol id="hosp" viewBox="0 0 24 24"><rect x="3.5" y="6" width="17" height="14.5" rx="2"/><path d="M8.5 6V3.5h7V6M12 9.5v6M9 12.5h6M3.5 20.5h17"/></symbol>
+<symbol id="pharm" viewBox="0 0 24 24"><rect x="3" y="8.5" width="18" height="7" rx="3.5" transform="rotate(-45 12 12)"/><path d="M9.5 9.5l5 5"/></symbol>
+<symbol id="police" viewBox="0 0 24 24"><path d="M12 3l7.5 3v5.5c0 4.5-3.2 8.2-7.5 9.5-4.3-1.3-7.5-5-7.5-9.5V6z"/><path d="M12 8.2l1.1 2.3 2.5.3-1.8 1.7.5 2.5-2.3-1.2-2.3 1.2.5-2.5-1.8-1.7 2.5-.3z"/></symbol>
+<symbol id="house" viewBox="0 0 24 24"><path d="M3.5 11L12 4l8.5 7"/><path d="M5.5 9.5V20h13V9.5"/><path d="M10 20v-5.5h4V20"/></symbol>
+<symbol id="clinic" viewBox="0 0 24 24"><path d="M6 3.5v5a4 4 0 0 0 8 0v-5"/><path d="M10 12.5v2a5 5 0 0 0 10 0v-2"/><circle cx="20" cy="10.5" r="2"/></symbol>
+<symbol id="shop" viewBox="0 0 24 24"><path d="M4 9h16l-1.6 10.5H5.6z"/><path d="M8.5 9L11 4M15.5 9L13 4"/></symbol>
+<symbol id="more" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
+<symbol id="turn-right" viewBox="0 0 24 24"><path d="M7 21v-8a4 4 0 0 1 4-4h8"/><path d="M15 5l4 4-4 4"/></symbol>
+<symbol id="turn-left" viewBox="0 0 24 24"><path d="M17 21v-8a4 4 0 0 0-4-4H5"/><path d="M9 5L5 9l4 4"/></symbol>
+<symbol id="straight" viewBox="0 0 24 24"><path d="M12 21V4"/><path d="M6 10l6-6 6 6"/></symbol>
+<symbol id="uturn" viewBox="0 0 24 24"><path d="M8 21V9a4 4 0 0 1 8 0v8"/><path d="M12 13l4 4 4-4"/></symbol>
+<symbol id="pin" viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></symbol>
+<symbol id="landmark" viewBox="0 0 24 24"><path d="M4 8h16v12H4z"/><path d="M8 8a4 4 0 0 1 8 0"/><path d="M9 13h6"/></symbol>
+<symbol id="walk" viewBox="0 0 24 24"><circle cx="13" cy="4.5" r="1.8"/><path d="M10 21l2-6-2.5-2.5 1-5 3.5 3 3 1.5M12 15l3 6M9.5 8.5L6.5 11"/></symbol>
+<symbol id="building" viewBox="0 0 24 24"><path d="M5 21V5l9-2v18M14 9h5v12M3 21h18"/><path d="M8 8h3M8 12h3M8 16h3"/></symbol>
+<symbol id="locate" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></symbol>
+<symbol id="next" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+</svg>
+
+
+<header class="page-h">
+  <h1>Әкімші беті: 4 нұсқа</h1>
+  <p>Admin page, four looks. Same content in each: the request list, one open request, an incoming call. A is what is live now.</p>
+</header>
+
+<section class="opt"><div class="opt-h"><em>A</em><b>Тыныш</b><span>қазір сайтта — Light grey-green. Calm, simple. What you see live now.</span></div>
+<div class="m A">
+  <div class="callbar"><div class="ring"><svg class="i"><use href="#phone-ring"/></svg></div><div><b>№14 қоңырау шалып жатыр</b> · 0:12</div><div class="sp" style="flex:1"></div><span class="btn ans"><svg class="i"><use href="#phone"/></svg>Жауап беру</span><span class="btn dec">Бас тарту</span></div>
+  <div class="top"><div class="logo"><svg class="i"><use href="#logo"/></svg></div><span class="ttl">Өтініштер</span><span class="cnt">· 14</span><div class="sp"></div>
+    <span class="pill on"><svg class="i"><use href="#bell"/></svg>Дыбыс</span><span class="pill"><svg class="i"><use href="#logout"/></svg>Шығу</span></div>
+  <div class="body">
+    <div class="list"><div class="search"><svg class="i"><use href="#search"/></svg>Нөмір немесе мәтін</div>
+      <div class="filters"><span class="pill on">Барлығы</span><span class="pill">Жаңа</span><span class="pill">ИИ</span><span class="pill">Біз</span></div>
+      <div class="item new"><div class="k"><svg class="i"><use href="#mic"/></svg></div><div class="t">№14 · дауыс<span class="tag call">қоңырау</span></div><div class="d">20:41</div><div class="p">Дәрігерге қалай жазылуға болады?</div></div>
+<div class="item new sel"><div class="k"><svg class="i"><use href="#message"/></svg></div><div class="t">№13 · мәтін<span class="tag ">жаңа</span></div><div class="d">20:38</div><div class="p">Ең жақын дәріхана қайда? Баламның қызуы бар</div></div>
+<div class="item "><div class="k"><svg class="i"><use href="#camera"/></svg></div><div class="t">№12 · сурет</div><div class="d">20:21</div><div class="p">Бұл құжатты қайда апару керек?</div></div>
+<div class="item "><div class="k"><svg class="i"><use href="#message"/></svg></div><div class="t">№11 · мәтін</div><div class="d">19:57</div><div class="p">Где ближайший ЦОН?</div></div>
+<div class="item "><div class="k"><svg class="i"><use href="#message"/></svg></div><div class="t">№10 · мәтін</div><div class="d">19:30</div><div class="p">Рахмет, таптым!</div></div></div>
+    <div class="conv">
+  <div class="ch"><div><b>Өтініш №13</b><small>бүгін 20:38 · Шымкент · қазақша</small></div><div class="sp"></div>
+    <span class="pill on"><svg class="i"><use href="#ai"/></svg>ИИ қосулы</span><span class="pill"><svg class="i"><use href="#phone"/></svg>Қоңырау</span></div>
+  <div class="msgs">
+    <div class="msg c"><span class="who"><svg class="i"><use href="#user"/></svg>Клиент</span><div class="bub">Ең жақын дәріхана қайда? Баламның қызуы бар</div></div>
+    <div class="msg r ai"><span class="who"><svg class="i"><use href="#ai"/></svg>ИИ</span><div class="bub">Түсіндім. Ең жақын дәріхана — «Европа», 75 м. Төмендегі батырманы басыңыз, қадамма-қадам апарамын. Қызу 38,5-тен жоғары болса, 103-ке хабарласыңыз.</div></div>
+    <div class="navcard r" style="align-self:flex-end"><svg class="i"><use href="#route"/></svg>Клиентке жол көрсетілді: «Европа» дәріханасы, 318 м, 4 қадам</div>
+    <div class="msg r me"><span class="who"><svg class="i"><use href="#admin"/></svg>Сіз</span><div class="bub">Сәлеметсіз бе! Дәріхана 24 сағат ашық. Қиындық болса, осында жазыңыз.</div></div>
+  </div>
+  <div class="comp"><div class="in">Жауап жазыңыз (ИИ тоқтайды)</div><div class="send"><svg class="i"><use href="#send"/></svg></div></div>
+</div>
+  </div></div>
+<div class="note"><div><b>Жақсы жағы</b>Good for: daytime work, the most familiar.</div><div><b>Кемшілігі</b>Less good: a little plain.</div></div></section>
+<section class="opt"><div class="opt-h"><em>B</em><b>Түнгі</b><span>қараңғы — Dark slate with soft green. Easiest on the eyes in the evening and at night.</span></div>
+<div class="m B">
+  <div class="callbar"><div class="ring"><svg class="i"><use href="#phone-ring"/></svg></div><div><b>№14 қоңырау шалып жатыр</b> · 0:12</div><div class="sp" style="flex:1"></div><span class="btn ans"><svg class="i"><use href="#phone"/></svg>Жауап беру</span><span class="btn dec">Бас тарту</span></div>
+  <div class="top"><div class="logo"><svg class="i"><use href="#logo"/></svg></div><span class="ttl">Өтініштер</span><span class="cnt">· 14</span><div class="sp"></div>
+    <span class="pill on"><svg class="i"><use href="#bell"/></svg>Дыбыс</span><span class="pill"><svg class="i"><use href="#logout"/></svg>Шығу</span></div>
+  <div class="body">
+    <div class="list"><div class="search"><svg class="i"><use href="#search"/></svg>Нөмір немесе мәтін</div>
+      <div class="filters"><span class="pill on">Барлығы</span><span class="pill">Жаңа</span><span class="pill">ИИ</span><span class="pill">Біз</span></div>
+      <div class="item new"><div class="k"><svg class="i"><use href="#mic"/></svg></div><div class="t">№14 · дауыс<span class="tag call">қоңырау</span></div><div class="d">20:41</div><div class="p">Дәрігерге қалай жазылуға болады?</div></div>
+<div class="item new sel"><div class="k"><svg class="i"><use href="#message"/></svg></div><div class="t">№13 · мәтін<span class="tag ">жаңа</span></div><div class="d">20:38</div><div class="p">Ең жақын дәріхана қайда? Баламның қызуы бар</div></div>
+<div class="item "><div class="k"><svg class="i"><use href="#camera"/></svg></div><div class="t">№12 · сурет</div><div class="d">20:21</div><div class="p">Бұл құжатты қайда апару керек?</div></div>
+<div class="item "><div class="k"><svg class="i"><use href="#message"/></svg></div><div class="t">№11 · мәтін</div><div class="d">19:57</div><div class="p">Где ближайший ЦОН?</div></div>
+<div class="item "><div class="k"><svg class="i"><use href="#message"/></svg></div><div class="t">№10 · мәтін</div><div class="d">19:30</div><div class="p">Рахмет, таптым!</div></div></div>
+    <div class="conv">
+  <div class="ch"><div><b>Өтініш №13</b><small>бүгін 20:38 · Шымкент · қазақша</small></div><div class="sp"></div>
+    <span class="pill on"><svg class="i"><use href="#ai"/></svg>ИИ қосулы</span><span class="pill"><svg class="i"><use href="#phone"/></svg>Қоңырау</span></div>
+  <div class="msgs">
+    <div class="msg c"><span class="who"><svg class="i"><use href="#user"/></svg>Клиент</span><div class="bub">Ең жақын дәріхана қайда? Баламның қызуы бар</div></div>
+    <div class="msg r ai"><span class="who"><svg class="i"><use href="#ai"/></svg>ИИ</span><div class="bub">Түсіндім. Ең жақын дәріхана — «Европа», 75 м. Төмендегі батырманы басыңыз, қадамма-қадам апарамын. Қызу 38,5-тен жоғары болса, 103-ке хабарласыңыз.</div></div>
+    <div class="navcard r" style="align-self:flex-end"><svg class="i"><use href="#route"/></svg>Клиентке жол көрсетілді: «Европа» дәріханасы, 318 м, 4 қадам</div>
+    <div class="msg r me"><span class="who"><svg class="i"><use href="#admin"/></svg>Сіз</span><div class="bub">Сәлеметсіз бе! Дәріхана 24 сағат ашық. Қиындық болса, осында жазыңыз.</div></div>
+  </div>
+  <div class="comp"><div class="in">Жауап жазыңыз (ИИ тоқтайды)</div><div class="send"><svg class="i"><use href="#send"/></svg></div></div>
+</div>
+  </div></div>
+<div class="note"><div><b>Жақсы жағы</b>Good for: long shifts, night requests, low light.</div><div><b>Кемшілігі</b>Less good: harder to read in bright sun.</div></div></section>
+<section class="opt"><div class="opt-h"><em>C</em><b>Қағаз</b><span>жылы — Warm paper colour, ink-brown text, terracotta for what is new. Feels human and quiet.</span></div>
+<div class="m C">
+  <div class="callbar"><div class="ring"><svg class="i"><use href="#phone-ring"/></svg></div><div><b>№14 қоңырау шалып жатыр</b> · 0:12</div><div class="sp" style="flex:1"></div><span class="btn ans"><svg class="i"><use href="#phone"/></svg>Жауап беру</span><span class="btn dec">Бас тарту</span></div>
+  <div class="top"><div class="logo"><svg class="i"><use href="#logo"/></svg></div><span class="ttl">Өтініштер</span><span class="cnt">· 14</span><div class="sp"></div>
+    <span class="pill on"><svg class="i"><use href="#bell"/></svg>Дыбыс</span><span class="pill"><svg class="i"><use href="#logout"/></svg>Шығу</span></div>
+  <div class="body">
+    <div class="list"><div class="search"><svg class="i"><use href="#search"/></svg>Нөмір немесе мәтін</div>
+      <div class="filters"><span class="pill on">Барлығы</span><span class="pill">Жаңа</span><span class="pill">ИИ</span><span class="pill">Біз</span></div>
+      <div class="item new"><div class="k"><svg class="i"><use href="#mic"/></svg></div><div class="t">№14 · дауыс<span class="tag call">қоңырау</span></div><div class="d">20:41</div><div class="p">Дәрігерге қалай жазылуға болады?</div></div>
+<div class="item new sel"><div class="k"><svg class="i"><use href="#message"/></svg></div><div class="t">№13 · мәтін<span class="tag ">жаңа</span></div><div class="d">20:38</div><div class="p">Ең жақын дәріхана қайда? Баламның қызуы бар</div></div>
+<div class="item "><div class="k"><svg class="i"><use href="#camera"/></svg></div><div class="t">№12 · сурет</div><div class="d">20:21</div><div class="p">Бұл құжатты қайда апару керек?</div></div>
+<div class="item "><div class="k"><svg class="i"><use href="#message"/></svg></div><div class="t">№11 · мәтін</div><div class="d">19:57</div><div class="p">Где ближайший ЦОН?</div></div>
+<div class="item "><div class="k"><svg class="i"><use href="#message"/></svg></div><div class="t">№10 · мәтін</div><div class="d">19:30</div><div class="p">Рахмет, таптым!</div></div></div>
+    <div class="conv">
+  <div class="ch"><div><b>Өтініш №13</b><small>бүгін 20:38 · Шымкент · қазақша</small></div><div class="sp"></div>
+    <span class="pill on"><svg class="i"><use href="#ai"/></svg>ИИ қосулы</span><span class="pill"><svg class="i"><use href="#phone"/></svg>Қоңырау</span></div>
+  <div class="msgs">
+    <div class="msg c"><span class="who"><svg class="i"><use href="#user"/></svg>Клиент</span><div class="bub">Ең жақын дәріхана қайда? Баламның қызуы бар</div></div>
+    <div class="msg r ai"><span class="who"><svg class="i"><use href="#ai"/></svg>ИИ</span><div class="bub">Түсіндім. Ең жақын дәріхана — «Европа», 75 м. Төмендегі батырманы басыңыз, қадамма-қадам апарамын. Қызу 38,5-тен жоғары болса, 103-ке хабарласыңыз.</div></div>
+    <div class="navcard r" style="align-self:flex-end"><svg class="i"><use href="#route"/></svg>Клиентке жол көрсетілді: «Европа» дәріханасы, 318 м, 4 қадам</div>
+    <div class="msg r me"><span class="who"><svg class="i"><use href="#admin"/></svg>Сіз</span><div class="bub">Сәлеметсіз бе! Дәріхана 24 сағат ашық. Қиындық болса, осында жазыңыз.</div></div>
+  </div>
+  <div class="comp"><div class="in">Жауап жазыңыз (ИИ тоқтайды)</div><div class="send"><svg class="i"><use href="#send"/></svg></div></div>
+</div>
+  </div></div>
+<div class="note"><div><b>Жақсы жағы</b>Good for: a friendly, warm feel; new requests stand out clearly.</div><div><b>Кемшілігі</b>Less good: less 'tech' looking.</div></div></section>
+<section class="opt"><div class="opt-h"><em>D</em><b>Панель</b><span>сандармен — Classic work dashboard: dark side menu, today's numbers on top, a compact list with coloured dots.</span></div>
+<div class="m D">
+  <div class="callbar"><div class="ring"><svg class="i"><use href="#phone-ring"/></svg></div><div><b>№14 қоңырау шалып жатыр</b> · 0:12</div><div class="sp" style="flex:1"></div><span class="btn ans"><svg class="i"><use href="#phone"/></svg>Жауап беру</span><span class="btn dec">Бас тарту</span></div>
+  <div class="wrap">
+    <nav class="side"><div class="s lg"><svg class="i"><use href="#logo"/></svg></div><div class="s on"><svg class="i"><use href="#message"/></svg></div><div class="s"><svg class="i"><use href="#phone"/></svg></div><div class="s"><svg class="i"><use href="#route"/></svg></div><div class="s"><svg class="i"><use href="#ai"/></svg></div><div style="flex:1"></div><div class="s"><svg class="i"><use href="#logout"/></svg></div></nav>
+    <div class="main">
+      <div class="top"><span class="ttl">Өтініштер</span><span class="cnt">бүгін, 7 желтоқсан</span><div class="sp"></div><div class="search" style="width:260px"><svg class="i"><use href="#search"/></svg>Іздеу</div><span class="pill on"><svg class="i"><use href="#bell"/></svg>Дыбыс</span></div>
+      <div class="stats">
+        <div class="st"><small>Бүгін</small><b>14<span>+3</span></b></div>
+        <div class="st"><small>Жауапсыз</small><b>2</b></div>
+        <div class="st"><small>ИИ шешті</small><b>9</b></div>
+        <div class="st"><small>Жол көрсетілді</small><b>6</b></div>
+      </div>
+      <div class="body">
+        <div class="list"><div class="lh"><span class="pill on">Барлығы</span><span class="pill">Жаңа</span><span class="pill">ИИ</span><span class="pill">Біз</span></div><div class="row call new"><span class="dot"></span><b>№14 · дауыс <span class="tag call">қоңырау</span></b><span style="color:var(--muted);font-size:12px">20:41</span><div class="p">Дәрігерге қалай жазылуға болады?</div></div><div class="row new sel"><span class="dot"></span><b>№13 · мәтін <span class="tag ">жаңа</span></b><span style="color:var(--muted);font-size:12px">20:38</span><div class="p">Ең жақын дәріхана қайда? Баламның қызуы бар</div></div><div class="row "><span class="dot"></span><b>№12 · сурет</b><span style="color:var(--muted);font-size:12px">20:21</span><div class="p">Бұл құжатты қайда апару керек?</div></div><div class="row "><span class="dot"></span><b>№11 · мәтін</b><span style="color:var(--muted);font-size:12px">19:57</span><div class="p">Где ближайший ЦОН?</div></div><div class="row "><span class="dot"></span><b>№10 · мәтін</b><span style="color:var(--muted);font-size:12px">19:30</span><div class="p">Рахмет, таптым!</div></div></div>
+        <div class="conv">
+  <div class="ch"><div><b>Өтініш №13</b><small>бүгін 20:38 · Шымкент · қазақша</small></div><div class="sp"></div>
+    <span class="pill on"><svg class="i"><use href="#ai"/></svg>ИИ қосулы</span><span class="pill"><svg class="i"><use href="#phone"/></svg>Қоңырау</span></div>
+  <div class="msgs">
+    <div class="msg c"><span class="who"><svg class="i"><use href="#user"/></svg>Клиент</span><div class="bub">Ең жақын дәріхана қайда? Баламның қызуы бар</div></div>
+    <div class="msg r ai"><span class="who"><svg class="i"><use href="#ai"/></svg>ИИ</span><div class="bub">Түсіндім. Ең жақын дәріхана — «Европа», 75 м. Төмендегі батырманы басыңыз, қадамма-қадам апарамын. Қызу 38,5-тен жоғары болса, 103-ке хабарласыңыз.</div></div>
+    <div class="navcard r" style="align-self:flex-end"><svg class="i"><use href="#route"/></svg>Клиентке жол көрсетілді: «Европа» дәріханасы, 318 м, 4 қадам</div>
+    <div class="msg r me"><span class="who"><svg class="i"><use href="#admin"/></svg>Сіз</span><div class="bub">Сәлеметсіз бе! Дәріхана 24 сағат ашық. Қиындық болса, осында жазыңыз.</div></div>
+  </div>
+  <div class="comp"><div class="in">Жауап жазыңыз (ИИ тоқтайды)</div><div class="send"><svg class="i"><use href="#send"/></svg></div></div>
+</div>
+      </div>
+    </div>
+  </div></div>
+<div class="note"><div><b>Жақсы жағы</b>Good for: seeing the whole day at a glance; room for maps, calls, AI settings later.</div><div><b>Кемшілігі</b>Less good: busier; on a phone the numbers and menu fold away.</div></div></section>
+
+</body>
+</html>

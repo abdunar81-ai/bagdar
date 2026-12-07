@@ -1,0 +1,25 @@
+[Unit]
+Description=Bagdar (camera + chat help requests, AI answers first, walking directions on request)
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/python3 /opt/bagdar/server.py
+Environment=HOST=127.0.0.1
+Environment=PORT=8793
+Environment=DATA_DIR=/var/lib/bagdar
+Environment=QUIET=1
+Environment=PYTHONIOENCODING=utf-8
+# ADMIN_PASSWORD, GEMINI_API_KEY, ANTHROPIC_API_KEY, DGIS_API_KEY live here (root only, mode 600)
+EnvironmentFile=/etc/bagdar/env
+DynamicUser=yes
+StateDirectory=bagdar
+StateDirectoryMode=0700
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

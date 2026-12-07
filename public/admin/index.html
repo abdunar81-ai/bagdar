@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="kk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#ffffff">
+<meta name="robots" content="noindex">
+<title>Өтініштер — Бағдар әкімшісі</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;700;800&family=Montserrat:wght@600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/admin/admin.css">
+</head>
+<body class="calm">
+<div class="admin">
+  <!-- incoming calls -->
+  <div id="calls" class="calls" aria-live="assertive"></div>
+
+  <header class="a-top">
+    <div class="brand"><svg class="i" aria-hidden="true"><use href="/icons.svg#logo"/></svg><span>Өтініштер</span><span id="count" class="count"></span></div>
+    <div class="a-top-right">
+      <button id="sound" class="chip" aria-pressed="true"><svg class="i" aria-hidden="true"><use href="/icons.svg#bell"/></svg><span class="lbl">Дыбыс қосулы</span></button>
+      <button id="logout" class="chip" aria-label="Шығу"><svg class="i" aria-hidden="true"><use href="/icons.svg#logout"/></svg><span class="lbl">Шығу</span></button>
+    </div>
+  </header>
+
+  <div class="a-body">
+    <aside id="list-pane" class="list-pane">
+      <label class="search">
+        <svg class="i" aria-hidden="true"><use href="/icons.svg#search"/></svg>
+        <input id="search" type="search" placeholder="Нөмір не сөз бойынша іздеу" aria-label="Өтініштерден іздеу">
+      </label>
+      <div class="filters" role="group" aria-label="Сүзгі">
+        <button class="chip" data-f="all" aria-pressed="true">Барлығы</button>
+        <button class="chip" data-f="new" aria-pressed="false">Жауапсыз</button>
+        <button class="chip" data-f="ai_answered" aria-pressed="false">ЖИ жауап берді</button>
+        <button class="chip" data-f="admin_answered" aria-pressed="false">Біз жауап бердік</button>
+      </div>
+      <ul id="list" class="a-list"></ul>
+    </aside>
+
+    <section id="conv-pane" class="conv-pane">
+      <div id="conv-empty" class="conv-empty">
+        <svg class="i" aria-hidden="true"><use href="/icons.svg#message"/></svg>
+        <p>Тізімнен өтінішті таңдаңыз</p>
+      </div>
+      <div id="conv" class="conv" hidden>
+        <div class="conv-head">
+          <button id="back" class="round small back" aria-label="Тізімге оралу"><svg class="i" aria-hidden="true"><use href="/icons.svg#back"/></svg></button>
+          <div class="conv-title">
+            <b id="c-title">Өтініш</b>
+            <span id="c-sub"></span>
+          </div>
+          <button id="ai-toggle" class="chip ai-pill" aria-pressed="true"><svg class="i" aria-hidden="true"><use href="/icons.svg#ai"/></svg><span id="ai-lbl">ЖИ жауап береді</span></button>
+        </div>
+        <div id="c-msgs" class="messages a-msgs" role="log"></div>
+        <div id="c-ai-note" class="note" hidden><svg class="i" aria-hidden="true"><use href="/icons.svg#admin"/></svg><span>Бұл өтінішке ЖИ енді жауап бермейді. Жауапты өзіңіз жазасыз.</span></div>
+        <form id="reply" class="composer">
+          <textarea id="reply-text" rows="1" placeholder="Жауап жазыңыз. Жіберсеңіз, ЖИ тоқтайды" aria-label="Жауап"></textarea>
+          <button class="round send" aria-label="Жіберу"><svg class="i" aria-hidden="true"><use href="/icons.svg#send"/></svg></button>
+        </form>
+      </div>
+    </section>
+  </div>
+</div>
+
+<!-- active call -->
+<div id="incall" class="call-screen" hidden role="dialog" aria-modal="true" aria-labelledby="incall-title">
+  <div class="call-avatar" aria-hidden="true"><svg class="i" aria-hidden="true"><use href="/icons.svg#headset"/></svg></div>
+  <h2 id="incall-title">Клиентпен сөйлесіп жатырсыз</h2>
+  <p id="incall-sub"></p>
+  <p id="incall-time" class="call-time">0:00</p>
+  <button id="incall-end" class="btn danger big"><svg class="i" aria-hidden="true"><use href="/icons.svg#phone-off"/></svg>Аяқтау</button>
+  <audio id="a-remote" autoplay></audio>
+</div>
+
+<div id="toast" class="toast" hidden role="status"></div>
+<script src="/admin/admin.js"></script>
+</body>
+</html>

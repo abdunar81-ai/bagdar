@@ -1,0 +1,8 @@
+data/
+.env
+ADMIN-LOGIN.txt
+__pycache__/
+
+# Private working notes: kept on the owner's Mac and on the server, never in the public repo
+CONTEXT.md
+NOTES.md
