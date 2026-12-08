@@ -150,18 +150,16 @@ async function startCamera() {
   }
 }
 
-/* The camera is off while the page is hidden (another app, a locked phone): no camera
-   light left on, and on return a live picture instead of a frozen or black one. */
-let camWasOn = false;
+/* The camera stays open while the page is hidden: releasing it made the phone ask
+   for permission again every time the visitor came back (iOS asks whenever a page
+   opens the camera anew). The phone pauses it in the background by itself; on return
+   the same stream plays again, and only a stream the phone has ended is reopened. */
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) {
-    Talk.stop(false);
-    camWasOn = !!S.stream;
-    stopCamera();
-  } else if (camWasOn && !$('#app').hidden) {
-    camWasOn = false;
-    startCamera();
-  }
+  if (document.hidden) { Talk.stop(false); return; }
+  if (!S.stream || $('#app').hidden) return;
+  const live = S.stream.getVideoTracks().some((t) => t.readyState === 'live');
+  if (live) showStream(S.stream);
+  else startCamera();
 });
 
 function resizeToDataUrl(source, w, h) {
