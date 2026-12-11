@@ -173,6 +173,8 @@ def migrate():
         cols = [x["name"] for x in c.execute("PRAGMA table_info(messages)").fetchall()]
         if "nav" not in cols:
             c.execute("ALTER TABLE messages ADD COLUMN nav TEXT")
+        if "photos" not in cols:
+            c.execute("ALTER TABLE messages ADD COLUMN photos TEXT")  # JSON list of place-photo URLs
         # Calls: when the admin picked up (for the length), and the keys the client pressed.
         ccols = [x["name"] for x in c.execute("PRAGMA table_info(calls)").fetchall()]
         if "answered" not in ccols:
@@ -485,6 +487,7 @@ def fallback_reply(last_kind):
             "Бір жерге бару керек болса, мысалы «ең жақын аурухана қайда?» деп жазыңыз — жол көрсетемін.")
 
 
+PHOTO_MARK = re.compile(r"\[(?:ФОТО|PHOTO)\s*:\s*([^\]]{2,200})\]", re.I)
 NAV_MARK = re.compile(r"\[(?:ЖОЛ|NAV|ПУТЬ)\s*:\s*([^\]]{2,200})\]", re.I)
 
 
@@ -573,6 +576,16 @@ def ai_reply(req_id):
             if m:
                 nav_q = m.group(1).strip()
                 text = NAV_MARK.sub("", text).strip()
+        photos = None
+        if text:
+            pm = PHOTO_MARK.search(text)
+            if pm:
+                text = PHOTO_MARK.sub("", text).strip()
+                try:
+                    urls = [x["url"] for x in nav.place_photos(pm.group(1).strip())]
+                    photos = json.dumps(urls) if urls else None
+                except Exception as e:
+                    print(f"[ai] place photos failed for request {req_id}: {e}", flush=True)
         if not nav_q:
             nav_q = nav.nav_intent(client_text)
         if not text:
@@ -583,8 +596,8 @@ def ai_reply(req_id):
             if not cur or not cur["ai_enabled"]:
                 return  # an admin took over while the AI was thinking
             c.execute(
-                "INSERT INTO messages(req, who, text, provider, ts, nav) VALUES(?,?,?,?,?,?)",
-                (req_id, "ai", text[:MAX_TEXT], provider, now, nav_q),
+                "INSERT INTO messages(req, who, text, provider, ts, nav, photos) VALUES(?,?,?,?,?,?,?)",
+                (req_id, "ai", text[:MAX_TEXT], provider, now, nav_q, photos),
             )
             status = "ai_answered" if cur["status"] == "new" else cur["status"]
             c.execute("UPDATE requests SET status=?, updated=? WHERE id=?", (status, now, req_id))
@@ -752,6 +765,16 @@ class Handler(BaseHTTPRequestHandler):
                     time.sleep(0.4)
                     return self.err(404, "not found")
                 return self.send_json(usage_report())
+            if p == "/api/place-photo" and method == "GET":  # <img> cannot send headers: the URL is signed instead
+                ref, sig = (q.get("ref") or [""])[0], (q.get("s") or [""])[0]
+                if not hmac.compare_digest(sig, nav.photo_sig(ref)):
+                    return self.err(403, "bad signature")
+                try:
+                    path = nav.photo_file(ref, (q.get("w") or ["900"])[0])
+                except Exception as e:
+                    print(f"[nav] place photo failed: {e}", flush=True)
+                    path = None
+                return self.send_file(path, cache=True) if path else self.err(404, "no photo")
             if p.startswith("/api/"):
                 return self.client_api(method, p, q)
             if p.startswith("/admin/api/"):
@@ -925,7 +948,7 @@ class Handler(BaseHTTPRequestHandler):
                 after = int((q.get("after") or ["0"])[0] or 0)
                 with db() as c:
                     msgs = c.execute(
-                        "SELECT id, who, text, photo, voice, ts, nav FROM messages WHERE req=? AND id>? ORDER BY id",
+                        "SELECT id, who, text, photo, voice, ts, nav, photos FROM messages WHERE req=? AND id>? ORDER BY id",
                         (req_id, after),
                     ).fetchall()
                     r = c.execute("SELECT * FROM requests WHERE id=?", (req_id,)).fetchone()

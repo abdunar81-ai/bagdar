@@ -226,6 +226,98 @@ def find_places(q, lat, lon, limit=5):
     return search_osm(q, lat, lon, limit), "osm"
 
 
+# ------------------------------------------------------------- place photos (Google Places)
+# Needs GOOGLE_PLACES_API_KEY (a Google Cloud key with "Places API (New)" enabled).
+# Without it, photos are simply not offered. Lookups are cached on disk, and capped per day.
+import hashlib, re, threading, time as _time
+
+PLACES_KEY = os.environ.get("GOOGLE_PLACES_API_KEY", "")
+PHOTO_DIR = os.path.join(os.environ.get("DATA_DIR", os.path.join(APP, "data")), "placephotos")
+PHOTO_DAILY_LIMIT = int(os.environ.get("PLACES_DAILY_LIMIT", "300"))  # Google lookups per day
+PHOTO_REF_RE = re.compile(r"^places/[A-Za-z0-9_-]+/photos/[A-Za-z0-9_-]+$")
+_photo_lock = threading.Lock()
+_photo_count = {"day": "", "n": 0}
+
+
+def _photo_budget_ok():
+    day = _time.strftime("%Y-%m-%d")
+    with _photo_lock:
+        if _photo_count["day"] != day:
+            _photo_count.update(day=day, n=0)
+        if _photo_count["n"] >= PHOTO_DAILY_LIMIT:
+            return False
+        _photo_count["n"] += 1
+        return True
+
+
+def _google(url, body=None, mask=None):
+    headers = {"x-goog-api-key": PLACES_KEY, "user-agent": UA}
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode()
+        headers["content-type"] = "application/json"
+        headers["x-goog-fieldmask"] = mask
+    req = urllib.request.Request(url, data=data, headers=headers)
+    return urllib.request.urlopen(req, timeout=12)
+
+
+CITY = (42.3417, 69.5901)  # Shymkent centre
+
+
+def place_photos(query, limit=6):
+    """Photos of the place the AI named (searched around Shymkent). Returns a list of {url}."""
+    query = (query or "").strip()
+    if not PLACES_KEY or not query:
+        return []
+    os.makedirs(PHOTO_DIR, exist_ok=True)
+    cache = os.path.join(PHOTO_DIR, hashlib.sha1(low(query).encode()).hexdigest() + ".json")
+    if os.path.exists(cache) and _time.time() - os.path.getmtime(cache) < 14 * 86400:
+        with open(cache, encoding="utf-8") as f:
+            return [{"url": photo_url(r)} for r in json.load(f)[:limit]]
+    if not _photo_budget_ok():
+        return []
+    body = {"textQuery": query + " Шымкент", "maxResultCount": 1, "languageCode": "ru",
+            "locationBias": {"circle": {"center": {"latitude": CITY[0], "longitude": CITY[1]}, "radius": 30000.0}}}
+    with _google("https://places.googleapis.com/v1/places:searchText", body, "places.location,places.photos") as r:
+        d = json.loads(r.read().decode())
+    refs = []
+    for pl in d.get("places", [])[:1]:
+        loc = pl.get("location") or {}
+        if "latitude" in loc and dist_m(CITY[0], CITY[1], loc["latitude"], loc["longitude"]) > 40000:
+            continue  # not in Shymkent
+        refs = [ph["name"] for ph in pl.get("photos", [])[:8]]
+    with open(cache, "w", encoding="utf-8") as f:
+        json.dump(refs, f)
+    return [{"url": photo_url(r)} for r in refs[:limit]]
+
+
+def photo_sig(ref):
+    import hmac
+    return hmac.new(("bagdar-photo|" + PLACES_KEY).encode(), ref.encode(), "sha256").hexdigest()[:20]
+
+
+def photo_url(ref):
+    return "/api/place-photo?ref=" + urllib.parse.quote(ref, safe="") + "&s=" + photo_sig(ref)
+
+
+def photo_file(ref, width=900):
+    """Path of the cached image for a photo reference, fetching it from Google the first time."""
+    if not PLACES_KEY or not PHOTO_REF_RE.match(ref or ""):
+        return None
+    width = max(200, min(1600, int(width)))
+    path = os.path.join(PHOTO_DIR, hashlib.sha1(f"{ref}|{width}".encode()).hexdigest() + ".jpg")
+    if os.path.exists(path):
+        return path
+    os.makedirs(PHOTO_DIR, exist_ok=True)
+    with _google(f"https://places.googleapis.com/v1/{ref}/media?maxWidthPx={width}") as r:
+        data = r.read()
+        if not r.headers.get("content-type", "").startswith("image/"):
+            return None
+    with open(path, "wb") as f:
+        f.write(data)
+    return path
+
+
 # ------------------------------------------------------------- directions
 TURN = {
     "left": ("солға бұрылыңыз", "поверните налево"),

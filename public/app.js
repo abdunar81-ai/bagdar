@@ -449,6 +449,23 @@ function addBubble(m) {
   }
   if (m.text) b.append(document.createTextNode(m.text));
   el.append(b);
+  if (m.photos && !mine) {
+    let urls = [];
+    try { urls = typeof m.photos === 'string' ? JSON.parse(m.photos) : m.photos; } catch { /* ignore */ }
+    if (urls.length) {
+      const strip = document.createElement('div');
+      strip.className = 'place-photos';
+      urls.forEach((u, i) => {
+        const im = document.createElement('img');
+        im.src = u + '&w=500';
+        im.loading = 'lazy';
+        im.alt = `Орынның суреті ${i + 1}`;
+        im.onclick = () => window.viewImage(u + '&w=1400', im.alt);
+        strip.append(im);
+      });
+      el.append(strip);
+    }
+  }
   if (m.nav && !mine) {
     const ru = /[а-я]/i.test(m.text || '') && !/[әғқңөұүһі]/i.test(m.text || '');
     const nb = document.createElement('button');

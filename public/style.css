@@ -440,3 +440,6 @@ textarea, input, select { font-size: max(16px, 1em); }
   .sheet-handle span { width: 44px; height: 5px; border-radius: 3px; background: var(--hair); }
   .sheet-handle:focus-visible span { background: var(--ink); }
 }
+
+.place-photos { display: flex; gap: 6px; overflow-x: auto; margin-top: 6px; max-width: 100%; -webkit-overflow-scrolling: touch; }
+.place-photos img { flex: 0 0 auto; height: 120px; min-width: 120px; width: auto; border-radius: 12px; object-fit: cover; background: #EDEFF2; cursor: pointer; }
