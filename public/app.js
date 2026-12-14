@@ -88,23 +88,66 @@ function pickVoice(lang) {
   const voices = (window.speechSynthesis && speechSynthesis.getVoices()) || [];
   return voices.find((v) => v.lang.toLowerCase().startsWith(lang)) || null;
 }
-function speak(text, remember = true, onend = null) {
-  if (!window.speechSynthesis || !text) { if (onend) setTimeout(onend, 300); return; }
+/* The phone's own reader has no Kazakh on most phones and reads it in Russian, so answers are read
+   by the server's Kazakh voice (Piper, ISSAI «Raya»). The phone's reader is only the fallback. */
+function phoneSpeak(text, finish) {
+  if (!window.speechSynthesis) { setTimeout(finish, 300); return; }
   speechSynthesis.cancel();
   const kazakh = /[әғқңөұүһі]/i.test(text);
   const u = new SpeechSynthesisUtterance(text);
   const v = (kazakh && pickVoice('kk')) || pickVoice('ru');
   if (v) { u.voice = v; u.lang = v.lang; } else { u.lang = kazakh ? 'kk-KZ' : 'ru-RU'; }
   u.rate = 0.95;
-  if (onend) {
-    let done = false;
-    const finish = () => { if (!done) { done = true; onend(); } };
-    u.onend = finish;
-    u.onerror = finish;
-    setTimeout(finish, 4000 + text.length * 120); // some phones never report the end
-  }
+  u.onend = finish;
+  u.onerror = finish;
   speechSynthesis.speak(u);
+}
+const Voice = { audio: new Audio(), seq: 0, clips: new Map(), off: false };
+Voice.audio.preload = 'auto';
+// iPhones only let sound play later if the same player was started by a tap once: unlock it on the first tap
+const SILENCE = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=';
+document.addEventListener('pointerdown', function unlock() {
+  document.removeEventListener('pointerdown', unlock, true);
+  if (Voice.audio.src) return;
+  Voice.audio.src = SILENCE;
+  Voice.audio.play().catch(() => {});
+}, true);
+async function voiceClip(text) {
+  if (Voice.clips.has(text)) return Voice.clips.get(text);
+  const r = await fetch('/api/tts', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-client': CID },
+    body: JSON.stringify({ text }),
+  });
+  if (!r.ok) throw new Error('tts ' + r.status);
+  const url = URL.createObjectURL(await r.blob());
+  Voice.clips.set(text, url);
+  if (Voice.clips.size > 40) { const [k, u] = Voice.clips.entries().next().value; URL.revokeObjectURL(u); Voice.clips.delete(k); }
+  return url;
+}
+function stopSpeech() {
+  Voice.seq += 1;
+  Voice.audio.pause();
+  if (window.speechSynthesis) speechSynthesis.cancel();
+}
+function speak(text, remember = true, onend = null) {
+  if (!text) { if (onend) setTimeout(onend, 300); return; }
+  stopSpeech();
+  const my = Voice.seq;
+  let done = false;
+  const finish = () => { if (!done) { done = true; if (onend) onend(); } };
+  if (onend) setTimeout(finish, 8000 + text.length * 150); // never wait forever for the end
   if (remember) S.lastSpoken = text; // «Қайталау» repeats answers, not what the screen reader read
+  const fallback = () => { if (my === Voice.seq) phoneSpeak(text, finish); };
+  if (Voice.off) { fallback(); return; }
+  voiceClip(text).then((url) => {
+    if (my !== Voice.seq) return; // something newer is being read
+    const a = Voice.audio;
+    a.onended = finish;
+    a.onerror = () => { if (my === Voice.seq) { Voice.off = true; fallback(); } };
+    a.src = url;
+    return a.play();
+  }).catch(() => fallback());
 }
 if (window.speechSynthesis) speechSynthesis.onvoiceschanged = () => {};
 
@@ -314,7 +357,9 @@ async function finishRecording(sendIt) {
   beep(520, 90);
   buzz([30, 60, 30]);
   if (!r) { toast('Тым қысқа болды. Тағы бір рет көріңіз.'); if (S.voice) speak('Тым қысқа болды. Тағы бір рет басып, сөйлеңіз.'); return; }
-  send({ voice: r.dataUrl });
+  // a photo taken before recording goes out in the same message as the voice
+  send({ voice: r.dataUrl, photo: S.attachment });
+  setAttachment(null);
 }
 
 /* ---------------------------------------------------------------- hands-free conversation (voice mode)
@@ -448,24 +493,52 @@ function addBubble(m) {
     b.append(a);
   }
   if (m.text) b.append(document.createTextNode(m.text));
-  el.append(b);
+  // pictures of the place first, then the words, then the buttons
+  let pics = null;
   if (m.photos && !mine) {
-    let urls = [];
-    try { urls = typeof m.photos === 'string' ? JSON.parse(m.photos) : m.photos; } catch { /* ignore */ }
-    if (urls.length) {
-      const strip = document.createElement('div');
-      strip.className = 'place-photos';
-      urls.forEach((u, i) => {
-        const im = document.createElement('img');
-        im.src = u + '&w=500';
-        im.loading = 'lazy';
-        im.alt = `Орынның суреті ${i + 1}`;
-        im.onclick = () => window.viewImage(u + '&w=1400', im.alt);
-        strip.append(im);
-      });
-      el.append(strip);
+    try { pics = typeof m.photos === 'string' ? JSON.parse(m.photos) : m.photos; } catch { /* ignore */ }
+    if (Array.isArray(pics)) pics = { items: pics.map((u) => ({ url: u })) }; // how older messages kept them
+  }
+  if (pics && pics.items && pics.items.length) {
+    const strip = document.createElement('div');
+    strip.className = 'place-photos';
+    pics.items.forEach((x, i) => {
+      const own = x.url.startsWith('/api/');
+      const im = document.createElement('img');
+      im.src = own ? x.url + '&w=500' : x.url;
+      im.referrerPolicy = 'no-referrer';
+      im.alt = `Орынның суреті ${i + 1}${x.credit ? '. ' + x.credit : ''}`;
+      im.onerror = () => im.remove();
+      im.onclick = () => window.viewImage(own ? x.url + '&w=1400' : (x.full || x.url), im.alt);
+      if (x.name) { // a tour of sights names each one
+        const fig = document.createElement('figure');
+        fig.append(im);
+        const c = document.createElement('figcaption'); c.textContent = x.name; fig.append(c);
+        strip.append(fig);
+      } else strip.append(im);
+    });
+    el.append(strip);
+    const credits = [...new Set(pics.items.map((x) => x.credit).filter(Boolean))];
+    if (credits.length) {
+      const cr = document.createElement('div');
+      cr.className = 'photo-credit';
+      cr.textContent = credits.join(' · ');
+      el.append(cr);
     }
   }
+  if (pics && pics.street && /^https:\/\/www\.google\.com\/maps(\/embed\?pb=|\?q=[\d.,-]+&t=k&)/.test(pics.street.url)) {
+    const f = document.createElement('iframe'); // the building as seen from the street
+    f.className = 'place-street';
+    f.src = pics.street.url;
+    f.title = pics.street.title || '';
+    f.allowFullscreen = true;
+    f.referrerPolicy = 'no-referrer-when-downgrade';
+    const cr = document.createElement('div');
+    cr.className = 'photo-credit';
+    cr.textContent = pics.street.title || '';
+    el.append(f, cr);
+  }
+  el.append(b);
   if (m.nav && !mine) {
     const ru = /[а-я]/i.test(m.text || '') && !/[әғқңөұүһі]/i.test(m.text || '');
     const nb = document.createElement('button');
@@ -649,8 +722,8 @@ function setVoiceMode(on, intro) {
     setVoiceText(t);
     speak(t);
     $('#v-talk').focus();
-  } else if (!on && window.speechSynthesis) {
-    speechSynthesis.cancel();
+  } else if (!on) {
+    stopSpeech();
   }
 }
 

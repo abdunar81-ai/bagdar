@@ -28,11 +28,11 @@ except FileNotFoundError:
 # ------------------------------------------------------------- categories
 # (keywords in Kazakh/Russian, matching OSM tags, Kazakh label, Russian label)
 CATS = [
-    (["аурухана", "ауруха", "больниц", "госпитал", "травмпункт", "жедел жәрдем", "скорая", "перзентхана", "роддом"],
+    (["аурухана", "ауруха", "больниц", "госпитал", "травмпункт", "жедел жәрдем", "скорая", "перзентхана", "роддом", "перинаталь", "hospi"],
      ["amenity=hospital", "healthcare=hospital"], "Аурухана", "Больница"),
-    (["емхана", "поликлиник", "клиник", "дәрігер", "врач", "медпункт", "медицин"],
+    (["емхана", "поликлиник", "клиник", "дәрігер", "врач", "медпункт", "медицин", "clinic"],
      ["amenity=clinic", "amenity=doctors", "healthcare=clinic", "healthcare=doctor", "healthcare=centre"], "Емхана", "Поликлиника"),
-    (["дәріхана", "дәрі", "аптек"], ["amenity=pharmacy", "healthcare=pharmacy", "shop=chemist"], "Дәріхана", "Аптека"),
+    (["дәріхана", "дәрі", "аптек", "pharmac"], ["amenity=pharmacy", "healthcare=pharmacy", "shop=chemist"], "Дәріхана", "Аптека"),
     (["полиция", "полиц", "милиц", "учаск"], ["amenity=police"], "Полиция", "Полиция"),
     (["баспана", "түнейтін", "түнеу", "приют", "ночлег", "кризис", "шелтер", "жатақхана", "общежит", "панажай"],
      ["amenity=shelter", "amenity=social_facility", "social_facility", "tourism=hostel"], "Баспана", "Приют / жильё"),
@@ -61,6 +61,7 @@ CATS = [
 NAV_WORDS = [
     "қайда", "қалай бар", "қалай жет", "жол көрсет", "жолды көрсет", "ең жақын", "апарыңыз", "апаршы", "қай жерде",
     "где ", "где?", "как пройти", "как дойти", "как добраться", "ближайш", "маршрут", "покажи дорогу", "проведи",
+    "where is", "how to get", "how do i get", "nearest", "directions to", "way to",
 ]
 # Everyday words ("I'm looking for", "I need"): count only together with a place type,
 # so «жұмыс іздеп жүрмін» (looking for a job) does not open the map.
@@ -163,8 +164,77 @@ def category_of_place(p):
     return None
 
 
+# «№2 емхана», «2-ші аурухана», «больница номер 2», «екінші емхана»: the person means that one, not the nearest.
+_ORDINALS = {w: str(i) for i, w in enumerate("first second third fourth fifth sixth seventh eighth ninth tenth".split(), 1)}
+_ORDINALS["бизнес"] = "5"  # how «бесінші емхана» is often heard; there is no «business clinic»
+for _n, _w in enumerate(["бірінші первая первой первую первый", "екінші вторая второй вторую", "үшінші третья третьей третью третий",
+                         "төртінші четвертая четвертой четвертую четвертый", "бесінші пятая пятой пятую пятый",
+                         "алтыншы шестая шестой шестую", "жетінші седьмая седьмой седьмую", "сегізінші восьмая восьмой восьмую",
+                         "тоғызыншы девятая девятой девятую девятый", "оныншы десятая десятой десятую десятый"], 1):
+    for _x in _w.split():
+        _ORDINALS[_x] = str(_n)
+_NUM_BEFORE = re.compile(r"(?:№|#|\bn|\bno\.?|\bnumber|\bномер\w*|\bнөмір\w*)\s*(\d{1,3})\b")
+_NUM_AFTER = re.compile(r"\b(\d{1,3})\s*(?:-\s*)?(?:ші|шы|інші|ыншы|нөмір\w*|номер\w*|я|й|ая|ой|ую|ю|st|nd|rd|th)\b")
+
+
+def place_number(q, ci):
+    """The number of the hospital, clinic, school... asked for («2»), or None. A house number is not one."""
+    if ci is None:
+        return None
+    t = low(q)
+    m = _NUM_BEFORE.search(t) or _NUM_AFTER.search(t)
+    if m:
+        return m.group(1).lstrip("0") or None
+    words = re.findall(r"\w+", t)
+    kws = CATS[ci][0]
+    for i, w in enumerate(words):  # right next to the kind of place: «аурухана 2», «вторая больница»
+        n = _ORDINALS.get(w) or (w.lstrip("0") if re.fullmatch(r"\d{1,3}", w) else None)
+        near = words[max(0, i - 2):i] + words[i + 1:i + 3] if w in _ORDINALS else words[max(0, i - 1):i] + words[i + 1:i + 2]
+        if n and any(k in x for x in near for k in kws):
+            return n
+    return None
+
+
+# Kinds inside one category that have numbers of their own: maternity №2 is not hospital №2.
+SUBKINDS = [
+    (("перзентхана", "роддом", "перинаталь"), ("перинатальн", "роддом", "перзентхана"), "Перзентхана", "Перинатальный центр"),
+    (("травмпункт",), ("травмпункт",), "Травмпункт", "Травмпункт"),
+]
+
+
+def subkind(q):
+    q = low(q)
+    return next((k for k in SUBKINDS if any(w in q for w in k[0])), None)
+
+
+def number_rank(name, ci, num, sub=None):
+    """How well a place's name answers «kind №num»: lowest best, None if it is another place."""
+    name = low(name)
+    if sub and not any(w in name for w in sub[1]):
+        return None
+    if not re.search(rf"(?<!\d){num}(?!\d)", name):
+        return None
+    # the plain word first: «Больница №2» before «Травмпункт №2» or «Перинатальный центр №2»
+    main = low(CATS[ci][3].split(" ")[0])[:-1]
+    if sub or main in name or low(CATS[ci][2].split(" ")[0]) in name:
+        return len(re.findall(r"[^\W\d]{3,}", name))
+    return 50 if any(k in name for k in CATS[ci][0]) else None
+
+
 def search_osm(q, lat, lon, limit):
     ci = category_of(q)
+    num, sub = place_number(q, ci), subkind(q)
+    if num:
+        ranked = []
+        extra = [{"lat": x["lat"], "lon": x["lon"], "n": x["name"], "st": x["address"]} for x in STREETS]
+        for p in PLACES + extra:
+            if p.get("c", "").startswith(("public_transport", "highway")):
+                continue  # a bus stop named after it
+            r = min((x for x in (number_rank(p.get(k, ""), ci, num, sub) for k in ("n", "kk", "ru")) if x is not None), default=None)
+            if r is not None:
+                ranked.append((r, dist_m(lat, lon, p["lat"], p["lon"]), p))
+        ranked.sort(key=lambda x: x[:2])
+        return [place_out(p, lat, lon, ci) for _, _, p in ranked[:limit]]
     if ci is not None:
         matchers = CATS[ci][1]
         hits = [p for p in PLACES if tag_match(p, matchers)]
@@ -195,8 +265,12 @@ def search_osm(q, lat, lon, limit):
 
 
 def search_2gis(q, lat, lon, limit):
+    ci = category_of(q)
+    num, sub = place_number(q, ci), subkind(q)
+    if num:  # its names are in Russian: ask for exactly «Больница №2», best match first
+        q, limit = f"{sub[3] if sub else CATS[ci][3].split(' ')[0]} №{num} Шымкент", max(limit, 10)
     params = urllib.parse.urlencode({
-        "q": q, "point": f"{lon},{lat}", "radius": 20000, "sort": "distance",
+        "q": q, "point": f"{lon},{lat}", "radius": 30000 if num else 20000, "sort": "relevance" if num else "distance",
         "fields": "items.point,items.address,items.contact_groups,items.schedule,items.rubrics",
         "page_size": limit, "locale": "ru_KZ", "key": DGIS_KEY,
     })
@@ -209,9 +283,14 @@ def search_2gis(q, lat, lon, limit):
         if not pt:
             continue
         p = {"lat": pt["lat"], "lon": pt["lon"], "n": it.get("name", ""), "st": it.get("address_name", "")}
-        o = place_out(p, lat, lon, category_of(q))
+        o = place_out(p, lat, lon, ci)
+        if num:
+            r = number_rank(p["n"], ci, num, sub)
+            if r is None:
+                continue
+            o["_r"] = r
         out.append(o)
-    out.sort(key=lambda x: x["dist"])
+    out.sort(key=lambda x: (x.pop("_r", 0), x["dist"]))
     return out[:limit]
 
 
@@ -224,6 +303,24 @@ def find_places(q, lat, lon, limit=5):
         except Exception as e:  # fall back to our own data
             print(f"[nav] 2gis search failed: {e}", flush=True)
     return search_osm(q, lat, lon, limit), "osm"
+
+
+def find_places_or_near(q, lat, lon, limit=5):
+    """(places, source, missing). `missing`: the numbered place asked for («Аурухана №2») was not
+    found, and the places are only the nearest ones of that kind; the app must say so."""
+    places, source = find_places(q, lat, lon, limit)
+    ci = category_of(q)
+    num = place_number(q, ci)
+    if places and num:
+        # a clinic has branches, and bus stops carry its name: first the building whose picture is
+        # shown in the chat, then those with an address, so the picture and the way always agree
+        shown = (street_view(q) or {}).get("at")
+        places.sort(key=lambda p: (not (shown and p["address"] and dist_m(shown[0], shown[1], p["lat"], p["lon"]) < 80), not p["address"]))
+    if places or not num:
+        return places, source, None
+    places, source = find_places(CATS[ci][3].split(" ")[0], lat, lon, limit)
+    sub = subkind(q)
+    return places, source, {"kk": f"{sub[2] if sub else CATS[ci][2]} №{num}", "ru": f"{sub[3] if sub else CATS[ci][3]} №{num}"}
 
 
 # ------------------------------------------------------------- place photos (Google Places)
@@ -289,6 +386,105 @@ def place_photos(query, limit=6):
     with open(cache, "w", encoding="utf-8") as f:
         json.dump(refs, f)
     return [{"url": photo_url(r)} for r in refs[:limit]]
+
+
+# ------------------------------------------------------------- free photos (Wikimedia Commons)
+# places/photos.json: links (not files) to checked pictures of Shymkent landmarks, each with its
+# author and licence. No key, no cost, no search while people wait. Clinics and shops are not on
+# Wikimedia, so every photo question also gets a button to the place in Google Maps.
+try:
+    with open(os.path.join(APP, "places", "photos.json"), encoding="utf-8") as f:
+        LANDMARKS = json.load(f)
+except FileNotFoundError:
+    LANDMARKS = []
+
+
+def landmark(query):
+    """The known landmark the question names, or None."""
+    q = low(query)
+    if category_of(q) in range(5) or "автовокзал" in q:  # «теміржол ауруханасы» is a hospital, not the station
+        return None
+    for lm in LANDMARKS:
+        if any(all(re.search(r"(?<!\w)" + re.escape(low(w)) + (r"(?!по)" if w in ("мега", "mega") else ""), q)
+                   for w in words.split("+")) for words in lm["words"]):
+            return lm
+    return None
+
+
+def landmark_photos(query):
+    """[{url, credit}] when the question names a known landmark, else []."""
+    return (landmark(query) or {}).get("photos", [])
+
+
+def landmark_name(query):
+    return (landmark(query) or {}).get("name", query)
+
+
+SIGHTS = ("Ордабасы алаңы", "Абай саябағы", "Тәуелсіздік саябағы", "Шымкент қамалы", "Қызғалдақ субұрқағы", "Дендросаябақ")
+
+
+def sights(query):
+    """One picture of each main sight, when the question is about the city's sights in general."""
+    q = low(query)
+    if not re.search(r"көрікті|көрнекті|достопримечат|красив\w+ мест|landmark|sights|sightsee|places to (?:see|visit)", q):
+        return []
+    byname = {x["name"]: x["photos"][0] for x in LANDMARKS}
+    return [dict(byname[n], name=n) for n in SIGHTS if n in byname]
+
+
+def aerial_view(query):
+    """Google's satellite map (free embed, no key) on the one place the question names: for those with no photo from the street."""
+    ci = category_of(query)
+    num = place_number(query, ci)
+    if ci is not None and not num:
+        return None  # «a hospital» names no building
+    places, _, missing = find_places_or_near(query, CITY[0], CITY[1], 1)
+    if not places or missing:
+        return None
+    p = places[0]
+    where = ", ".join(x for x in (p["name_ru"], p["address"]) if x)
+    return {"title": where, "url": f"https://www.google.com/maps?q={p['lat']:.6f},{p['lon']:.6f}&t=k&z=18&hl=ru&output=embed"}
+
+
+# places/streets.json: hospitals, clinics and ЦОН with a checked Google street view (Google's own
+# free «embed a map» frame, no key). Others there would show a black «no panorama» frame.
+try:
+    with open(os.path.join(APP, "places", "streets.json"), encoding="utf-8") as f:
+        STREETS = json.load(f)
+except FileNotFoundError:
+    STREETS = []
+_SPECIAL = [(("облыстық", "областн"), "областн"), (("перинатал", "перзентхана", "роддом"), "перинатальн")]
+
+
+def street_view(query):
+    """{url, title} showing the building the question names, or None."""
+    q = low(query)
+    ci = category_of(q)
+    if ci not in (0, 1, 5):
+        return None
+    num, sub, best = place_number(q, ci), subkind(q), None
+    for s in STREETS:
+        name = low(s["name"])
+        if ci == 5:
+            # one of several offices: only when a picture is asked for, not for «the nearest ЦОН»
+            r = 0 if name.startswith("цон") and re.search("сурет|фото", q) and any(w in q for w in ("цон", "хқко", "халыққа қызмет")) else None
+        elif num:
+            r = number_rank(name, ci, num, sub)
+        else:  # no number: only a name that says which one («облыстық аурухана»)
+            want = [w for keys, w in _SPECIAL if any(k in q for k in keys)]
+            kind = any(k in name for k in CATS[ci][0]) or "перинатальн" in want
+            r = 0 if want and kind and all(w in name for w in want) else None
+        if r is not None and (best is None or r < best[0]):
+            best = (r, s)
+    if not best and ci == 0 and num and not sub:  # no such hospital: people often mean the clinic with that number
+        clinic = street_view(f"поликлиника №{num}")
+        return dict(clinic, instead=num) if clinic else None
+    if not best:
+        return None
+    s = best[1]
+    return {"title": f"{s['name']}, {s['address']}", "at": [s["lat"], s["lon"]],
+            "url": "https://www.google.com/maps/embed?pb=!4v1!6m7!1m6!2m2"
+                   f"!1d{s['lat']:.6f}!2d{s['lon']:.6f}!3f{s['heading']}!4f3!5f0.8"}
 
 
 def photo_sig(ref):

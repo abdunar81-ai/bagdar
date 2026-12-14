@@ -16,7 +16,7 @@ const Live = {
       return;
     }
     Talk.stop(false);
-    if (window.speechSynthesis) speechSynthesis.cancel();
+    if (typeof stopSpeech === 'function') stopSpeech(); else if (window.speechSynthesis) speechSynthesis.cancel();
     this.on = true;
     this.lines = [];
     this.secIn = 0; this.secOut = 0; this.billedIn = 0; this.billedOut = 0; this.gotUsage = false;

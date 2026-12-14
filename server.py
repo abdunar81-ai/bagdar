@@ -16,6 +16,7 @@ import re
 import secrets
 import sqlite3
 import threading
+import subprocess
 import time
 import traceback
 import urllib.error
@@ -175,6 +176,8 @@ def migrate():
             c.execute("ALTER TABLE messages ADD COLUMN nav TEXT")
         if "photos" not in cols:
             c.execute("ALTER TABLE messages ADD COLUMN photos TEXT")  # JSON list of place-photo URLs
+        if "note" not in cols:  # short words for a photo/voice, so the AI remembers it later
+            c.execute("ALTER TABLE messages ADD COLUMN note TEXT")
         # Calls: when the admin picked up (for the length), and the keys the client pressed.
         ccols = [x["name"] for x in c.execute("PRAGMA table_info(calls)").fetchall()]
         if "answered" not in ccols:
@@ -232,7 +235,8 @@ def prepare_message(b):
 def load_prompt():
     path = os.path.join(APP, "prompt.txt")
     with open(path, encoding="utf-8") as f:
-        return f.read().strip()
+        prompt = f.read().strip()
+    return prompt
 
 
 def build_turns(req_id):
@@ -262,8 +266,13 @@ def build_turns(req_id):
             if m["id"] in media_ids and os.path.exists(os.path.join(MEDIA, name)):
                 mime, data = media_b64(name)
                 items.append(("image" if kind == "photo" else "audio", mime, data))
+                # the note too: asked later, the AI misses details (a name) it would have to hear again
+                if m["note"] and kind == ("voice" if m["voice"] else "photo"):
+                    items.append(("text", f"[жазба: {m['note']}]"))
             else:
-                items.append(("text", "[ескі сурет]" if kind == "photo" else "[ескі дауыстық хабарлама]"))
+                label = "ескі сурет" if kind == "photo" else "ескі дауыстық хабарлама"
+                note = m["note"]
+                items.append(("text", f"[{label}: {note}]" if note else f"[{label}]"))
         if not items:
             continue
         if role == "user":
@@ -488,6 +497,115 @@ def fallback_reply(last_kind):
 
 
 PHOTO_MARK = re.compile(r"\[(?:ФОТО|PHOTO)\s*:\s*([^\]]{2,200})\]", re.I)
+# ------------------------------------------------------------- Kazakh voice (text to speech)
+# Voice mode reads answers with Piper and the ISSAI «Raya» voice (kk_KZ-raya-x_low), chosen by the
+# owner on 2026-12-08. It runs on this server, free, no internet. Phones' own readers have no Kazakh
+# and read it in Russian, so the app asks here first and falls back to the phone only if this fails.
+TTS_DIR = os.environ.get("TTS_DIR", os.path.join(APP, "tts"))
+TTS_MODEL = os.environ.get("TTS_MODEL", os.path.join(TTS_DIR, "kk_KZ-raya-x_low.onnx"))
+TTS_CACHE = os.path.join(DATA, "tts-cache")
+TTS_MAX = 600              # characters read per request
+TTS_KEEP = 3000            # cached clips kept (oldest removed first)
+TTS_LOCK = threading.Lock()
+TTS_PROC = None            # long-running tts_worker.py: the voice stays loaded (~3 s to load, ~0.3 s a sentence)
+
+
+def tts_python():
+    for c in (os.path.join(TTS_DIR, "venv", "bin", "python"),
+              os.path.join(TTS_DIR, "venv", "Scripts", "python.exe")):
+        if os.path.isfile(c):
+            return c
+    return None
+
+
+def tts_render(text, out):
+    """Read `text` into the WAV file `out` with the resident worker. Call with TTS_LOCK held."""
+    global TTS_PROC
+    for attempt in (1, 2):
+        if TTS_PROC is None or TTS_PROC.poll() is not None:
+            py = tts_python()
+            if not py:
+                return False
+            TTS_PROC = subprocess.Popen(
+                [py, "-X", "utf8", os.path.join(APP, "tts_worker.py"), TTS_MODEL],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                text=True, encoding="utf-8", bufsize=1)
+            if not json.loads(TTS_PROC.stdout.readline() or "{}").get("ready"):
+                TTS_PROC.kill()
+                TTS_PROC = None
+                continue
+        try:
+            TTS_PROC.stdin.write(json.dumps({"text": text, "out": out}, ensure_ascii=False) + "\n")
+            TTS_PROC.stdin.flush()
+            reply = json.loads(TTS_PROC.stdout.readline() or "{}")
+            if not reply.get("ok"):
+                print(f"[tts] {reply.get('error', 'worker stopped')}", flush=True)
+            return bool(reply.get("ok"))
+        except (OSError, ValueError) as e:
+            print(f"[tts] worker restart: {e}", flush=True)
+            try:
+                TTS_PROC.kill()
+            except Exception:
+                pass
+            TTS_PROC = None
+    return False
+
+
+def tts_wav(text):
+    """Path of a WAV reading `text` in Kazakh, or None if the voice is not installed or fails."""
+    text = " ".join(str(text or "").split())[:TTS_MAX]
+    if not text or not os.path.isfile(TTS_MODEL):
+        return None
+    path = os.path.join(TTS_CACHE, hashlib.sha1(("raya1:" + text).encode()).hexdigest() + ".wav")
+    if os.path.isfile(path):
+        os.utime(path)
+        return path
+    os.makedirs(TTS_CACHE, exist_ok=True)
+    tmp = path + f".{uuid.uuid4().hex}.tmp"
+    try:
+        with TTS_LOCK:
+            ok = tts_render(text, tmp)
+        if not ok or not os.path.isfile(tmp) or os.path.getsize(tmp) < 100:
+            return None
+        os.replace(tmp, path)
+    except Exception as e:
+        print(f"[tts] {e}", flush=True)
+        return None
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+    clips = [os.path.join(TTS_CACHE, f) for f in os.listdir(TTS_CACHE) if f.endswith(".wav")]
+    if len(clips) > TTS_KEEP:
+        clips.sort(key=os.path.getmtime)
+        for f in clips[: len(clips) - TTS_KEEP]:
+            try:
+                os.remove(f)
+            except OSError:
+                pass
+    return path
+
+
+# The AI writes [ЖАЗБА: …] (what a photo shows / what a voice message said); the server keeps it
+# as the message's note and removes it from the reply, so later answers still know what was sent.
+# Any length, and also when the answer was cut off before the closing bracket: it must never be shown.
+NOTE_MARK = re.compile(r"\[(?:ЖАЗБА|NOTE|ЗАПИСЬ)\s*:\s*([^\]]*)(?:\]|\Z)", re.I)
+NOTE_MAX = 1500
+def lang_of(text):
+    """'kk', 'ru' or 'en', as far as the letters show; None when there is nothing to judge by."""
+    t = (text or "").lower()
+    if re.search("[әғқңөұүһі]", t):
+        return "kk"
+    if re.search(r"\b(маған|керек|қайда|кайда|бар ма|суретин|корсет|салем|сәлем|емхана|мектеп)", t):
+        return "kk"  # Kazakh typed on a Russian keyboard
+    if re.search("[а-я]", t):
+        return "ru" if re.search("[а-я]{3}", t) else None
+    return "en" if len(re.findall("[a-z]{2,}", t)) >= 2 else None
+
+
+SIGHTS_TEXT = {"kk": "Шымкенттің көрікті жерлері: {}. Қайсысына баратын жолды көрсетейін?",
+               "ru": "Достопримечательности Шымкента: {}. К какому месту показать дорогу?",
+               "en": "Sights of Shymkent: {}. Which one shall I show you the way to?"}
+PHOTO_ASK = re.compile(r"сурет|фото|photo|picture|image", re.I)
 NAV_MARK = re.compile(r"\[(?:ЖОЛ|NAV|ПУТЬ)\s*:\s*([^\]]{2,200})\]", re.I)
 
 
@@ -545,6 +663,25 @@ def ai_reply(req_id):
             system += ("\n\nБұл адам дауыстық режимді қолданады (көзі нашар көруі мүмкін). "
                        "Жауапты дауыстап оқуға ыңғайлы етіп жаз: қысқа сөйлемдер, тізімсіз, эмодзисіз. "
                        "Сурет жіберсе, ондағы маңызды нәрсені анық сипатта.")
+        with db() as c:
+            unnoted = c.execute(
+                "SELECT id FROM messages WHERE req=? AND who='client' AND (photo IS NOT NULL OR voice IS NOT NULL) "
+                "AND note IS NULL ORDER BY id DESC LIMIT 3", (req_id,)
+            ).fetchall()
+        with db() as c:
+            asked = c.execute("SELECT text, voice FROM messages WHERE req=? AND who='client' ORDER BY id DESC LIMIT 1", (req_id,)).fetchone()
+        lang = None if not asked or asked["voice"] else lang_of(asked["text"])
+        if lang == "ru":
+            turns[-1]["items"].append(("text", "[Ответь на русском языке.]"))
+        elif lang == "en":
+            turns[-1]["items"].append(("text", "[Reply in English.]"))
+        elif asked and asked["voice"]:
+            system += ("\n\nДауыстық хабарлама қай тілде айтылса, сол тілде жауап бер: орысша айтылса — ОТВЕТЬ ПО-РУССКИ, "
+                       "ағылшынша айтылса — REPLY IN ENGLISH, қазақша айтылса — қазақша.")
+        if unnoted:
+            system += ("\n\nСоңғы хабарламада сурет немесе дауыстық хабарлама бар. Жауабыңның ең соңына "
+                       "[ЖАЗБА: ...] деп жаз. Дауыстық хабарлама болса: айтылғанын сөзбе-сөз, айтылған тілінде, "
+                       "қысқартпай жаз, есім, сан, мекенжай қалмасын. Сурет болса: не көрінетінін бір-екі сөйлеммен жаз. Бұл жазбаны адам көрмейді, тек келесі жауаптарда есте сақтау үшін.")
         order = ["claude", "gemini"] if AI_PRIMARY == "claude" else ["gemini", "claude"]
         if last_kind == "voice":
             order = ["gemini"]  # only Gemini can listen to audio
@@ -559,7 +696,15 @@ def ai_reply(req_id):
             if not key:
                 continue
             try:
-                text = (call_gemini if p == "gemini" else call_claude)(turns, system, req_id)
+                call = call_gemini if p == "gemini" else call_claude
+                text = call(turns, system, req_id)
+                if text and unnoted:  # sometimes it only writes down the voice message: ask again for an answer
+                    said = " ".join(NOTE_MARK.findall(text)).strip(" .!?\n").lower()
+                    body = NOTE_MARK.sub("", text).strip(" .!?\n").lower()
+                    if not body or (said and body == said):
+                        again = call(turns, system + "\n\nХабарламаны қайталама: оған ЖАУАП бер.", req_id)
+                        if again and NOTE_MARK.sub("", again).strip(" .!?\n").lower() not in ("", said):
+                            text = again if NOTE_MARK.search(again) else f"{again}\n[ЖАЗБА: {said}]"
                 if text:
                     provider = p
                     break
@@ -572,6 +717,12 @@ def ai_reply(req_id):
         client_text = (last_client["text"] if last_client else "") or ""
         nav_q = None
         if text:
+            notes = [x.strip() for x in NOTE_MARK.findall(text) if x.strip()]
+            text = NOTE_MARK.sub("", text).strip()
+            if notes and unnoted:
+                with db() as c:
+                    for u in unnoted:
+                        c.execute("UPDATE messages SET note=? WHERE id=?", (" ".join(notes)[:NOTE_MAX], u["id"]))
             m = NAV_MARK.search(text)
             if m:
                 nav_q = m.group(1).strip()
@@ -579,14 +730,52 @@ def ai_reply(req_id):
         photos = None
         if text:
             pm = PHOTO_MARK.search(text)
-            if pm:
-                text = PHOTO_MARK.sub("", text).strip()
-                try:
-                    urls = [x["url"] for x in nav.place_photos(pm.group(1).strip())]
-                    photos = json.dumps(urls) if urls else None
-                except Exception as e:
-                    print(f"[ai] place photos failed for request {req_id}: {e}", flush=True)
-        if not nav_q:
+            said = client_text or " ".join(notes)
+            pq = pm.group(1).strip() if pm else ""
+            text = PHOTO_MARK.sub("", text).strip()
+            items, street = [], None
+            try:  # what the person said first: the AI sometimes drops the number
+                if "шымкент қаласы" not in said.lower():
+                    items = nav.landmark_photos(said)
+                items = items or nav.sights(said) or nav.landmark_photos(pq) or nav.sights(pq)
+                if not items:
+                    street = nav.street_view(said) or nav.street_view(pq)
+                if not items and not street and pq:
+                    items = nav.place_photos(pq)
+                if not items and not street and PHOTO_ASK.search(said + " " + pq * bool(pm)):
+                    above = nav.aerial_view(said) if nav.place_number(said, nav.category_of(said)) else None
+                    above = above or (nav.aerial_view(pq) if pq else None)
+                    street = above
+            except Exception as e:
+                print(f"[ai] place photos failed for request {req_id}: {e}", flush=True)
+            if items and items[0].get("name"):  # the tour of sights: name exactly what is shown
+                text = SIGHTS_TEXT[lang_of(said) or "kk"].format(", ".join(x["name"] for x in items))
+                nav_q = None
+            elif street and street.get("instead"):  # «hospital №5»: there is only a clinic with that number
+                text = {"kk": "№{0} аурухана табылмады, сондықтан №{0} емхананы көрсетіп тұрмын.",
+                        "ru": "Больница №{0} не нашлась, поэтому показываю поликлинику №{0}.",
+                        "en": "I could not find hospital №{0}, so this is clinic №{0}."}[lang_of(said) or "kk"].format(street["instead"])
+                nav_q = f"№{street['instead']} поликлиника" if nav_q else None
+            elif (items or street) and not text:  # the AI only asked for the pictures
+                name = nav.landmark_name(said if nav.landmark(said) else pq) if items else street["title"]
+                text = f"{name}. " + {"kk": "Сол жаққа жол көрсетейін бе?", "ru": "Показать туда дорогу?",
+                                      "en": "Shall I show you the way there?"}[lang_of(said) or "kk"]
+            if items or street:
+                photos = json.dumps({"items": items, "street": street}, ensure_ascii=False)
+            elif PHOTO_ASK.search(said):
+                # nothing to show: drop the AI's «here are the pictures» and say so plainly
+                kept = [x for x in re.split(r"(?<=[.!?])\s+", text) if not PHOTO_ASK.search(x)]
+                sorry = ("Unfortunately, there is no picture of this place yet." if re.search("[a-z]{3}", said, re.I) and not re.search("[а-яәғқңөұүһі]", said, re.I)
+                         else "Өкінішке қарай, бұл орынның суреті әзірге жоқ." if re.search("[әғқңөұүһі]", text, re.I)
+                         else "К сожалению, фотографии этого места пока нет.")
+                text = " ".join([sorry] + kept)
+            # «press the button below» must never be said without a button
+            if not nav_q and re.search(r"батырма|кнопк|button", text, re.I):
+                nav_q = pq or nav.nav_intent(said)
+                if not nav_q:
+                    text = " ".join(x for x in re.split(r"(?<=[.!?])\s+", text) if not re.search(r"батырма|кнопк|button", x, re.I)) or text
+        tour = bool(photos) and '"name"' in photos
+        if not nav_q and not tour:
             nav_q = nav.nav_intent(client_text)
         if not text:
             text = nav_reply(client_text) if nav_q else fallback_reply(last_kind)
@@ -775,6 +964,11 @@ class Handler(BaseHTTPRequestHandler):
                     print(f"[nav] place photo failed: {e}", flush=True)
                     path = None
                 return self.send_file(path, cache=True) if path else self.err(404, "no photo")
+            if p == "/api/tts" and method == "POST":
+                wav = tts_wav(self.body().get("text"))
+                if not wav:
+                    return self.err(503, "voice not available")
+                return self.send_file(wav, cache=True)
             if p.startswith("/api/"):
                 return self.client_api(method, p, q)
             if p.startswith("/admin/api/"):
@@ -821,8 +1015,9 @@ class Handler(BaseHTTPRequestHandler):
             lat, lon = coord(q.get("lat")), coord(q.get("lon"))
             if not qq or lat is None or lon is None:
                 return self.err(400, "q, lat, lon required")
-            places, source = nav.find_places(qq, lat, lon, 5)
-            return self.send_json({"places": places, "source": source})
+            places, source, missing = nav.find_places_or_near(qq, lat, lon, 5)
+            return self.send_json({"places": places, "source": source, "missing": missing,
+                                   "asked": bool(nav.place_number(qq, nav.category_of(qq)) and not missing)})
 
         if p == "/api/route" and method == "POST":
             b = self.body()
@@ -1129,6 +1324,8 @@ def main():
         ai.append(f"Claude ({CLAUDE_MODEL})")
     print(f"Bagdar on http://{HOST}:{PORT}  admin: /admin/  places: {len(nav.PLACES)}", flush=True)
     print("AI: " + (", ".join(ai) if ai else "no keys set, demo replies"), flush=True)
+    # load the Kazakh voice now, so the first person in voice mode does not wait ~3 s
+    threading.Thread(target=tts_wav, args=("Сәлеметсіз бе!",), daemon=True).start()
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
 
 

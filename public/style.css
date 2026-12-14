@@ -443,3 +443,8 @@ textarea, input, select { font-size: max(16px, 1em); }
 
 .place-photos { display: flex; gap: 6px; overflow-x: auto; margin-top: 6px; max-width: 100%; -webkit-overflow-scrolling: touch; }
 .place-photos img { flex: 0 0 auto; height: 120px; min-width: 120px; width: auto; border-radius: 12px; object-fit: cover; background: #EDEFF2; cursor: pointer; }
+.photo-credit { margin-top: 4px; max-width: 100%; font-size: 11px; line-height: 1.35; color: #5b6068; overflow-wrap: anywhere; }
+.place-street { display: block; width: min(100%, 420px); min-width: 280px; height: 220px; margin-top: 6px; border: 0; border-radius: 12px; background: #EDEFF2; }
+.place-photos figure { position: relative; flex: 0 0 auto; margin: 0; }
+.place-photos figure img { display: block; }
+.place-photos figcaption { margin-top: 3px; font-size: 12px; font-weight: 600; }

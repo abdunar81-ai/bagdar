@@ -7,4 +7,9 @@ __pycache__/
 CONTEXT.md
 NOTES.md
 ADMIN_GUIDE_RU.md
+PROMPTS_RU_KZ.md
 *.pdf
+
+# The Kazakh voice model and its Python (see tts_worker.py): too big for the repository
+tts/
+.DS_Store

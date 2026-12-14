@@ -8,6 +8,7 @@ const T = {
     searching: 'Ең жақын орынды іздеп жатырмын…',
     noGeo: 'Орныңызды анықтау мүмкін болмады. Телефонда геолокацияны қосып, рұқсат беріңіз.',
     retry: 'Қайта көру', useCenter: 'Шымкент орталығынан көрсету',
+    missing: 'табылмады. Ең жақындарын көрсетіп тұрмын.',
     nothing: 'Жақын маңнан ештеңе табылмады. Чатқа басқаша жазып көріңіз.',
     nearest: 'ЕҢ ЖАҚЫН', walk: 'жаяу', min: 'мин', go: 'Жолды көрсету', other: 'Келесі жақын орын',
     routing: 'Жолды құрып жатырмын…', routeFail: 'Жол табылмады. Интернетті тексеріп, қайта көріңіз.',
@@ -21,6 +22,7 @@ const T = {
     searching: 'Ищу ближайшее место…',
     noGeo: 'Не удалось определить место. Включите геолокацию на телефоне и разрешите доступ.',
     retry: 'Попробовать снова', useCenter: 'Показать от центра Шымкента',
+    missing: 'не нашлось. Показываю ближайшие.',
     nothing: 'Рядом ничего не нашлось. Попробуйте написать в чат по-другому.',
     nearest: 'БЛИЖАЙШЕЕ', walk: 'пешком', min: 'мин', go: 'Показать дорогу', other: 'Следующее место рядом',
     routing: 'Строю маршрут…', routeFail: 'Маршрут не найден. Проверьте интернет и попробуйте снова.',
@@ -149,7 +151,7 @@ function locate() {
   if (!navigator.geolocation) return renderNoGeo();
   navigator.geolocation.getCurrentPosition(
     (pos) => { N.here = [pos.coords.latitude, pos.coords.longitude]; N.approx = false; search(); },
-    () => renderNoGeo(),
+    () => (N.here && !N.approx ? search() : renderNoGeo()), // the phone lost the signal: the last known place is good enough
     { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 },
   );
 }
@@ -159,6 +161,8 @@ async function search() {
     const r = await fetch(`/api/nearby?q=${encodeURIComponent(N.q)}&lat=${N.here[0]}&lon=${N.here[1]}`, { headers: { 'x-client': CID } });
     const d = await r.json();
     N.places = d.places || [];
+    N.missing = d.missing || null; // «№2» was asked for but not found: these are only the nearest
+    N.asked = !!d.asked; // the exact place asked for, not the nearest one
   } catch { N.places = []; }
   if (!N.places.length) return renderMsg(t('nothing'));
   N.idx = 0;
@@ -239,11 +243,13 @@ function renderPlace() {
   const p = N.places[N.idx];
   const c = catOf(p);
   const cat = (N.lang === 'ru' ? p.cat_ru : p.cat_kk) || '';
-  const pill = `${t('nearest')}${cat ? ' · ' + cat.toUpperCase() : ''}`;
+  const pill = N.asked ? cat.toUpperCase() : `${t('nearest')}${cat ? ' · ' + cat.toUpperCase() : ''}`;
+  const gone = N.missing && `${N.missing[N.lang === 'ru' ? 'ru' : 'kk']}: ${t('missing')}`;
   const meta = [p.address, p.hours === '24/7' ? t('open24') : p.hours].filter(Boolean).join(' · ');
   const walkMin = fmtMin(p.dist / 1.25);
   ui().innerHTML = `<div class="n-sheet">
     ${N.approx ? `<p class="n-approx">${esc(t('approx'))}</p>` : ''}
+    ${gone ? `<p class="n-approx">${esc(gone)}</p>` : ''}
     <span class="n-pill ${c.cls}"><svg class="i"><use href="/icons.svg#${c.ic}"/></svg>${esc(N.idx === 0 ? pill : cat.toUpperCase() || pill)}</span>
     <div class="n-name">${esc(placeName(p))}</div>
     ${meta ? `<div class="n-meta">${esc(meta)}</div>` : ''}
@@ -255,7 +261,7 @@ function renderPlace() {
   const o = document.getElementById('n-other');
   if (o) o.onclick = () => { N.idx = (N.idx + 1) % N.places.length; renderPlace(); };
   drawPlace();
-  say(`${placeName(p)}. ${fmtDist(p.dist)}, ${t('walk')} ${walkMin} ${t('min')}.`);
+  say(`${gone && N.idx === 0 ? gone + ' ' : ''}${placeName(p)}. ${fmtDist(p.dist)}, ${t('walk')} ${walkMin} ${t('min')}.`);
 }
 function remaining() {
   const steps = N.route.steps;
