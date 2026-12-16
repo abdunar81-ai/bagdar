@@ -1,13 +1,18 @@
 'use strict';
 /* Бағдар navigation (design A «Айқын"). Opens only when the person asks for the way in chat. */
 
-const SHYMKENT = [42.3170, 69.5905]; // used when location is not available
+// City centres, used when the location is not available (the person picks one, or the question names it)
+const CITIES = {
+  shymkent: { at: [42.3170, 69.5905], words: /шымкент|чимкент|shymkent|chimkent/i,
+              kk: 'Шымкент', ru: 'Шымкента' },
+  almaty: { at: [43.2383, 76.9453], words: /алматы|алмата|алма-ата|almaty/i, kk: 'Алматы', ru: 'Алматы' },
+};
 const T = {
   kk: {
     locating: 'Орныңызды анықтап жатырмын…',
     searching: 'Ең жақын орынды іздеп жатырмын…',
     noGeo: 'Орныңызды анықтау мүмкін болмады. Телефонда геолокацияны қосып, рұқсат беріңіз.',
-    retry: 'Қайта көру', useCenter: 'Шымкент орталығынан көрсету',
+    retry: 'Қайта көру', useCenter: '{c} орталығынан көрсету',
     missing: 'табылмады. Ең жақындарын көрсетіп тұрмын.',
     nothing: 'Жақын маңнан ештеңе табылмады. Чатқа басқаша жазып көріңіз.',
     nearest: 'ЕҢ ЖАҚЫН', walk: 'жаяу', min: 'мин', go: 'Жолды көрсету', other: 'Келесі жақын орын',
@@ -15,13 +20,13 @@ const T = {
     after: 'кейін', start: 'Бастау', then: 'Содан кейін', left: 'қалды', arriveIn: 'Межеге жетесіз',
     arrived: 'Сіз келдіңіз!', look: 'Нені іздеу керек', call: 'Қоңырау шалу', back: 'Чатқа оралу',
     another: 'Басқа орын іздеу', prev: 'Алдыңғы қадам', nextStep: 'Келесі қадам', close: 'Жабу',
-    approx: 'Орныңыз шамамен: Шымкент орталығы', open24: 'Тәулік бойы', here: 'Сіз осындасыз',
+    approx: 'Орныңыз шамамен: {c} орталығы', open24: 'Тәулік бойы', here: 'Сіз осындасыз',
   },
   ru: {
     locating: 'Определяю, где вы находитесь…',
     searching: 'Ищу ближайшее место…',
     noGeo: 'Не удалось определить место. Включите геолокацию на телефоне и разрешите доступ.',
-    retry: 'Попробовать снова', useCenter: 'Показать от центра Шымкента',
+    retry: 'Попробовать снова', useCenter: 'Показать от центра {c}',
     missing: 'не нашлось. Показываю ближайшие.',
     nothing: 'Рядом ничего не нашлось. Попробуйте написать в чат по-другому.',
     nearest: 'БЛИЖАЙШЕЕ', walk: 'пешком', min: 'мин', go: 'Показать дорогу', other: 'Следующее место рядом',
@@ -29,7 +34,7 @@ const T = {
     after: 'через', start: 'Начало', then: 'Затем', left: 'осталось', arriveIn: 'Вы на месте через',
     arrived: 'Вы пришли!', look: 'Что искать', call: 'Позвонить', back: 'Вернуться в чат',
     another: 'Искать другое место', prev: 'Предыдущий шаг', nextStep: 'Следующий шаг', close: 'Закрыть',
-    approx: 'Примерно: центр Шымкента', open24: 'Круглосуточно', here: 'Вы здесь',
+    approx: 'Примерно: центр {c}', open24: 'Круглосуточно', here: 'Вы здесь',
   },
 };
 const CAT_ICON = [
@@ -38,10 +43,10 @@ const CAT_ICON = [
 ];
 
 const N = {
-  lang: 'kk', q: '', here: null, approx: false, places: [], idx: 0, route: null, k: 0,
+  lang: 'kk', q: '', here: null, approx: false, city: 'shymkent', places: [], idx: 0, route: null, k: 0,
   watch: null, map: null, layers: null, state: 'idle', lastSpokenK: -1,
 };
-const t = (k) => T[N.lang][k];
+const t = (k) => T[N.lang][k].replace('{c}', CITIES[N.city][N.lang]);
 
 /* ------------------------------------------------------------ helpers */
 function navEl() { return document.getElementById('nav'); }
@@ -98,7 +103,7 @@ const meIcon = () => L.divIcon({ className: '', html: '<div class="map-me"></div
 async function ensureMap() {
   await loadLeaflet();
   if (!N.map) {
-    N.map = L.map('nav-map', { zoomControl: false, attributionControl: true }).setView(N.here || SHYMKENT, 15);
+    N.map = L.map('nav-map', { zoomControl: false, attributionControl: true }).setView(N.here || CITIES[N.city].at, 15);
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19, attribution: '&copy; OpenStreetMap',
     }).addTo(N.map);
@@ -230,11 +235,15 @@ function renderMsg(text, retryRoute) {
 function renderNoGeo() {
   N.state = 'nogeo';
   navEl().dataset.view = 'sheet';
+  const named = Object.keys(CITIES).filter((c) => CITIES[c].words.test(N.q));
+  const cities = named.length ? named : Object.keys(CITIES);
   ui().innerHTML = `<div class="n-sheet"><p class="n-msg">${esc(t('noGeo'))}</p>
     <button class="n-btn dark" id="n-retry">${t('retry')}</button>
-    <button class="n-btn" id="n-center">${t('useCenter')}</button></div>`;
+    ${cities.map((c) => `<button class="n-btn" data-city="${c}">${esc(T[N.lang].useCenter.replace('{c}', CITIES[c][N.lang]))}</button>`).join('')}</div>`;
   document.getElementById('n-retry').onclick = () => { renderStatus(t('locating')); locate(); };
-  document.getElementById('n-center').onclick = () => { N.here = SHYMKENT.slice(); N.approx = true; search(); };
+  ui().querySelectorAll('[data-city]').forEach((b) => {
+    b.onclick = () => { N.city = b.dataset.city; N.here = CITIES[N.city].at.slice(); N.approx = true; search(); };
+  });
   say(t('noGeo'));
 }
 function renderPlace() {

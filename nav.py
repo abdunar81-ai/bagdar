@@ -2,7 +2,8 @@
 step-by-step directions (Kazakh and Russian) that mention landmarks.
 
 Python standard library only.
-- Places: places/shymkent.json (OpenStreetMap data, cut out for Shymkent).
+- Places: places/<city>.json (OpenStreetMap data, cut out for each city: Shymkent, Almaty).
+  The city is the one nearest the person, or the one their words name.
   If DGIS_API_KEY is set, 2GIS search is tried first.
 - Routes: free OSRM walking router (routing.openstreetmap.de).
 """
@@ -14,16 +15,25 @@ import urllib.parse
 import urllib.request
 
 APP = os.path.dirname(os.path.abspath(__file__))
-PLACES_FILE = os.path.join(APP, "places", "shymkent.json")
 DGIS_KEY = os.environ.get("DGIS_API_KEY", "")
 OSRM = os.environ.get("OSRM_URL", "https://routing.openstreetmap.de/routed-foot/route/v1/foot")
 UA = "Bagdar/1.0 (help website)"
 
-try:
-    with open(PLACES_FILE, encoding="utf-8") as f:
-        PLACES = json.load(f)
-except FileNotFoundError:
-    PLACES = []
+# The cities Бағдар knows. «words»: how people write the city's name (any case, any form).
+CITIES = {
+    "shymkent": {"center": (42.3417, 69.5901), "kk": "Шымкент", "ru": "Шымкент",
+                 "words": ("шымкент", "чимкент", "shymkent", "chimkent")},
+    "almaty": {"center": (43.2383, 76.9453), "kk": "Алматы", "ru": "Алматы",
+               "words": ("алматы", "алмата", "almaty", "alma-ata", "алма-ата")},
+}
+PLACES_BY_CITY = {}
+for _city in CITIES:
+    try:
+        with open(os.path.join(APP, "places", f"{_city}.json"), encoding="utf-8") as f:
+            PLACES_BY_CITY[_city] = json.load(f)
+    except FileNotFoundError:
+        PLACES_BY_CITY[_city] = []
+PLACES = [p for _c in CITIES for p in PLACES_BY_CITY[_c]]
 
 # ------------------------------------------------------------- categories
 # (keywords in Kazakh/Russian, matching OSM tags, Kazakh label, Russian label)
@@ -85,6 +95,14 @@ _TR = dict(zip("абвгдеёжзийклмнопрстуфхцчшщъыьэю
                 "u", "h", "i"]))
 
 
+_FOLD = str.maketrans("әғқңөұүһі", "агкноууhи", "-‐–— ")
+
+
+def fold(s):
+    """Spelling that Kazakh and Russian names share: «Көктөбе» and «Кок-Тобе» both read «коктобе»."""
+    return low(s).translate(_FOLD)
+
+
 def translit(s):
     """Cyrillic (Kazakh/Russian) to Latin, so «Шымкент Плаза» also finds «Shymkent Plaza»."""
     return "".join(_TR.get(ch, ch) for ch in s)
@@ -133,6 +151,21 @@ def dist_m(a_lat, a_lon, b_lat, b_lon):
     dp, dl = p2 - p1, math.radians(b_lon - a_lon)
     h = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
     return 2 * r * math.asin(math.sqrt(h))
+
+
+def city_at(lat, lon):
+    """The city nearest a point."""
+    return min(CITIES, key=lambda c: dist_m(lat, lon, *CITIES[c]["center"]))
+
+
+def city_in_text(text):
+    """The city the words name, or None."""
+    t = low(text)
+    return next((c for c, v in CITIES.items() if any(w in t for w in v["words"])), None)
+
+
+def city_places(lat, lon):
+    return PLACES_BY_CITY[city_at(lat, lon)]
 
 
 def bearing(a_lat, a_lon, b_lat, b_lon):
@@ -221,13 +254,27 @@ def number_rank(name, ci, num, sub=None):
     return 50 if any(k in name for k in CATS[ci][0]) else None
 
 
+def name_hits(places, words):
+    """Places whose names hold every word (its stem), in Kazakh, Russian or Latin spelling."""
+    stems = [fold(w[:max(4, len(w) - 2)]) for w in words]
+    lat_stems = [translit(w) for w in stems]
+    hits = []
+    for p in places:
+        names = fold(" ".join(p.get(k, "") for k in ("n", "kk", "ru", "br", "en")))
+        if names and (all(w in names for w in stems) or all(w in names for w in lat_stems)):
+            hits.append(p)
+    return hits
+
+
 def search_osm(q, lat, lon, limit):
     ci = category_of(q)
     num, sub = place_number(q, ci), subkind(q)
+    city = city_at(lat, lon)
+    here = PLACES_BY_CITY[city]
     if num:
         ranked = []
-        extra = [{"lat": x["lat"], "lon": x["lon"], "n": x["name"], "st": x["address"]} for x in STREETS]
-        for p in PLACES + extra:
+        extra = [{"lat": x["lat"], "lon": x["lon"], "n": x["name"], "st": x["address"]} for x in STREETS] if city == "shymkent" else []
+        for p in here + extra:
             if p.get("c", "").startswith(("public_transport", "highway")):
                 continue  # a bus stop named after it
             r = min((x for x in (number_rank(p.get(k, ""), ci, num, sub) for k in ("n", "kk", "ru")) if x is not None), default=None)
@@ -237,20 +284,16 @@ def search_osm(q, lat, lon, limit):
         return [place_out(p, lat, lon, ci) for _, _, p in ranked[:limit]]
     if ci is not None:
         matchers = CATS[ci][1]
-        hits = [p for p in PLACES if tag_match(p, matchers)]
+        hits = [p for p in here if tag_match(p, matchers)]
     else:
         words = [w for w in re.findall(r"[\wәғқңөұүһі-]{3,}", low(q)) if w not in STOP]
         if not words:
             return []
-        stems = [w[:max(4, len(w) - 2)] for w in words]
-        lat_stems = [translit(w) for w in stems]
-        hits = []
-        for p in PLACES:
-            names = low(" ".join(p.get(k, "") for k in ("n", "kk", "ru", "br", "en")))
-            if not names:
-                continue
-            if all(w in names for w in stems) or all(w in names for w in lat_stems):
-                hits.append(p)
+        hits = name_hits(here, words)
+        # «Көктөбе, Алматы»: the city's name is usually not part of the place's name («Mega Alma-Ata» is)
+        bare = [w for w in words if not any(fold(c) in fold(w) for c in CITIES[city]["words"])]
+        if not hits and bare and bare != words:
+            hits = name_hits(here, bare)
     hits.sort(key=lambda p: dist_m(lat, lon, p["lat"], p["lon"]))
     out, seen = [], set()
     for p in hits:
@@ -268,7 +311,7 @@ def search_2gis(q, lat, lon, limit):
     ci = category_of(q)
     num, sub = place_number(q, ci), subkind(q)
     if num:  # its names are in Russian: ask for exactly «Больница №2», best match first
-        q, limit = f"{sub[3] if sub else CATS[ci][3].split(' ')[0]} №{num} Шымкент", max(limit, 10)
+        q, limit = f"{sub[3] if sub else CATS[ci][3].split(' ')[0]} №{num} {CITIES[city_at(lat, lon)]['ru']}", max(limit, 10)
     params = urllib.parse.urlencode({
         "q": q, "point": f"{lon},{lat}", "radius": 30000 if num else 20000, "sort": "relevance" if num else "distance",
         "fields": "items.point,items.address,items.contact_groups,items.schedule,items.rubrics",
@@ -358,11 +401,11 @@ def _google(url, body=None, mask=None):
     return urllib.request.urlopen(req, timeout=12)
 
 
-CITY = (42.3417, 69.5901)  # Shymkent centre
+CITY = CITIES["shymkent"]["center"]  # the first city: where a place named without a city is looked for first
 
 
 def place_photos(query, limit=6):
-    """Photos of the place the AI named (searched around Shymkent). Returns a list of {url}."""
+    """Photos of the place the AI named: in the city it names, else in Shymkent, then Almaty. A list of {url}."""
     query = (query or "").strip()
     if not PLACES_KEY or not query:
         return []
@@ -371,18 +414,23 @@ def place_photos(query, limit=6):
     if os.path.exists(cache) and _time.time() - os.path.getmtime(cache) < 14 * 86400:
         with open(cache, encoding="utf-8") as f:
             return [{"url": photo_url(r)} for r in json.load(f)[:limit]]
-    if not _photo_budget_ok():
-        return []
-    body = {"textQuery": query + " Шымкент", "maxResultCount": 1, "languageCode": "ru",
-            "locationBias": {"circle": {"center": {"latitude": CITY[0], "longitude": CITY[1]}, "radius": 30000.0}}}
-    with _google("https://places.googleapis.com/v1/places:searchText", body, "places.location,places.photos") as r:
-        d = json.loads(r.read().decode())
+    named = city_in_text(query)
     refs = []
-    for pl in d.get("places", [])[:1]:
-        loc = pl.get("location") or {}
-        if "latitude" in loc and dist_m(CITY[0], CITY[1], loc["latitude"], loc["longitude"]) > 40000:
-            continue  # not in Shymkent
-        refs = [ph["name"] for ph in pl.get("photos", [])[:8]]
+    for city in [named] if named else list(CITIES):
+        if not _photo_budget_ok():
+            return []
+        center = CITIES[city]["center"]
+        body = {"textQuery": query if named else f"{query} {CITIES[city]['ru']}", "maxResultCount": 1, "languageCode": "ru",
+                "locationBias": {"circle": {"center": {"latitude": center[0], "longitude": center[1]}, "radius": 30000.0}}}
+        with _google("https://places.googleapis.com/v1/places:searchText", body, "places.location,places.photos") as r:
+            d = json.loads(r.read().decode())
+        for pl in d.get("places", [])[:1]:
+            loc = pl.get("location") or {}
+            if "latitude" in loc and dist_m(center[0], center[1], loc["latitude"], loc["longitude"]) > 40000:
+                continue  # not in this city
+            refs = [ph["name"] for ph in pl.get("photos", [])[:8]]
+        if refs:
+            break
     with open(cache, "w", encoding="utf-8") as f:
         json.dump(refs, f)
     return [{"url": photo_url(r)} for r in refs[:limit]]
@@ -402,6 +450,8 @@ except FileNotFoundError:
 def landmark(query):
     """The known landmark the question names, or None."""
     q = low(query)
+    if city_in_text(q) not in (None, "shymkent"):  # the pictures below are of Shymkent
+        return None
     if category_of(q) in range(5) or "автовокзал" in q:  # «теміржол ауруханасы» is a hospital, not the station
         return None
     for lm in LANDMARKS:
@@ -426,6 +476,8 @@ SIGHTS = ("Ордабасы алаңы", "Абай саябағы", "Тәуел�
 def sights(query):
     """One picture of each main sight, when the question is about the city's sights in general."""
     q = low(query)
+    if city_in_text(q) not in (None, "shymkent"):
+        return []
     if not re.search(r"көрікті|көрнекті|достопримечат|красив\w+ мест|landmark|sights|sightsee|places to (?:see|visit)", q):
         return []
     byname = {x["name"]: x["photos"][0] for x in LANDMARKS}
@@ -438,8 +490,12 @@ def aerial_view(query):
     num = place_number(query, ci)
     if ci is not None and not num:
         return None  # «a hospital» names no building
-    places, _, missing = find_places_or_near(query, CITY[0], CITY[1], 1)
-    if not places or missing:
+    named = city_in_text(query)
+    for city in [named] if named else list(CITIES):
+        places, _, missing = find_places_or_near(query, *CITIES[city]["center"], 1)
+        if places and not missing and places[0]["dist"] < 40000:
+            break
+    else:
         return None
     p = places[0]
     where = ", ".join(x for x in (p["name_ru"], p["address"]) if x)
@@ -460,7 +516,7 @@ def street_view(query):
     """{url, title} showing the building the question names, or None."""
     q = low(query)
     ci = category_of(q)
-    if ci not in (0, 1, 5):
+    if ci not in (0, 1, 5) or city_in_text(q) not in (None, "shymkent"):  # these views are of Shymkent
         return None
     num, sub, best = place_number(q, ci), subkind(q), None
     for s in STREETS:
@@ -541,7 +597,7 @@ def fmt_dist(m, lang):
 def landmark_near(lat, lon, heading, exclude=None, radius=55):
     """Nearest named place to a point, with which side it is on."""
     best, bd = None, radius
-    for p in PLACES:
+    for p in city_places(lat, lon):
         if abs(p["lat"] - lat) > 0.0006 or abs(p["lon"] - lon) > 0.0008:
             continue
         if not (p.get("n") or p.get("kk")):
@@ -659,7 +715,7 @@ def arrival_text(b, dest, side):
     lat, lon = b
     bld = None
     bd = 45
-    for p in PLACES:
+    for p in city_places(lat, lon):
         if abs(p["lat"] - lat) > 0.0005 or abs(p["lon"] - lon) > 0.0007:
             continue
         if not p.get("lv"):
