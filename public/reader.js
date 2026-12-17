@@ -156,6 +156,8 @@
     const next = top === document.body && talk && visible(talk) ? talk : items()[0];
     mark(next || null, moved && !!next); // read it only when a window opened or closed
   }
+  // The page can put the frame on an item (the SOS window on the number asked for) and speak itself.
+  window.SR = { mark: (el, read = false) => { if (on()) mark(el, read); } };
   let pending = 0;
   new MutationObserver(() => { cancelAnimationFrame(pending); pending = requestAnimationFrame(settle); })
     .observe(document.body, { subtree: true, attributes: true, attributeFilter: ['hidden', 'class'], childList: true });

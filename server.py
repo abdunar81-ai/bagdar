@@ -376,18 +376,26 @@ def live_prompt():
     """The usual instructions, without the written [ЖОЛ: ...] mark: in a live conversation it would be read aloud."""
     # without the written marks ([ЖОЛ: ...], [СҰРАҚ: ...]) and the place-card part: there is no card in a call
     text = re.sub(r"\nОрын туралы карточка:.*?(?=\n\n)", "", load_prompt(), flags=re.S)
-    lines = [l for l in text.splitlines() if "ЖОЛ" not in l and "СҰРАҚ" not in l]
+    lines = [l for l in text.splitlines() if "ЖОЛ" not in l and "СҰРАҚ" not in l and "ШАҚЫРУ" not in l]
     return "\n".join(lines) + (
         "\n\nСен адаммен дауыспен, тікелей сөйлесіп тұрсың. Қысқа, түсінікті сөйлемдермен жауап бер, тізімсіз. "
         "Адам қай тілде сөйлесе, сол тілде жауап бер (қазақша немесе орысша). "
         "Адам бір жерге баруды, жолды немесе ең жақын орынды сұраса, show_way құралын шақыр (place: не іздеу керек, "
         "нөмірі айтылса нөмірімен, мысалы «№2 емхана» немесе «дәріхана»). Сонда сөйлесу аяқталып, жол өзі ашылады да, "
         "қадамма-қадам дауыстап айтылады. Батырма туралы айтпа: адам экранды көрмеуі мүмкін. "
-        "Құралды шақырмас бұрын бір қысқа сөйлеммен «Қазір жолды бастаймын» де."
+        "Құралды шақырмас бұрын бір қысқа сөйлеммен «Қазір жолды бастаймын» де. "
+        "Адам жедел қызметті шақыруды сұраса (жедел жәрдем, полиция, өрт, газ, 112) немесе өміріне қауіп болса, "
+        "call_emergency құралын керек нөмірмен шақыр. Алдында бір сөйлеммен «Жүз үшке қоңырау батырмасын ашамын, қоңырауды телефоннан өзіңіз растайсыз» де. "
+        "Сен өзің қоңырау шала алмайсың: «шақырдым», «көмек келеді» деп ЕШҚАШАН айтпа."
     )
 
 
 LIVE_TOOLS = [{"functionDeclarations": [{
+    "name": "call_emergency",
+    "description": "The person asks to call an emergency service: open the phone's call to that number (they confirm it on the phone).",
+    "parameters": {"type": "OBJECT", "properties": {"number": {"type": "STRING", "enum": ["112", "103", "102", "101", "104"],
+                   "description": "103 ambulance, 102 police, 101 fire, 104 gas, 112 any danger"}}, "required": ["number"]},
+}, {
     "name": "show_way",
     "description": "Open walking directions to the nearest place of this kind (or the named place) and read them aloud step by step.",
     "parameters": {"type": "OBJECT", "properties": {"place": {"type": "STRING", "description": "What to look for, e.g. «дәріхана», «№2 емхана», «Мега»."}},
@@ -641,6 +649,21 @@ def nav_reply(text, voice=False):
 # A photo taken while walking in voice mode carries where the person is on the route (see nav.js askAboutRoute)
 ON_ROUTE = "[Жолдамын:"
 
+# «Call the ambulance»: the AI marks which emergency number, [ШАҚЫРУ: 103]; the phone opens the SOS window on it
+SOS_MARK = re.compile(r"\[(?:ШАҚЫРУ|ВЫЗОВ|CALL)\s*:\s*(101|102|103|104|112)\s*\]", re.I)
+SOS_WANT = re.compile(r"шақыр|шакыр|вызов|вызва|вызови|позвон|звон|қоңырау шал|call", re.I)
+SOS_WHO = [("103", r"жедел жәрдем|жедел жардем|скор|ambulance|дәрігер шақыр"), ("102", r"полиц|police"),
+           ("101", r"өрт|орт сөнд|пожар|fire"), ("104", r"газ"), ("112", r"112|құтқару|спасат|спасен|rescue|sos")]
+
+
+def sos_wanted(text):
+    """The emergency number a person asks to call («жедел жәрдем шақыр», «вызови полицию»), or None."""
+    t = (text or "").lower()
+    if not SOS_WANT.search(t):
+        return None
+    return next((n for n, w in SOS_WHO if re.search(w, t)), None)
+
+
 # The AI's follow-up question, shown after the place card: «Көз дәрігері туралы білгіңіз келе ме?»
 AFTER_MARK = re.compile(r"\[(?:СҰРАҚ|ВОПРОС|ASK)\s*:\s*([^\]]{2,300})\]", re.I)
 
@@ -782,6 +805,9 @@ def ai_reply(req_id):
                 nav_q = m.group(1).strip()
                 text = NAV_MARK.sub("", text).strip()
         photos = None
+        sm = SOS_MARK.search(text or "")
+        sos_num = sm.group(1) if sm else sos_wanted(client_text)
+        text = SOS_MARK.sub("", text or "").strip() or text
         if text:
             am = AFTER_MARK.search(text)
             after = am.group(1).strip() if am else ""
@@ -856,6 +882,23 @@ def ai_reply(req_id):
                 nav_q = pq or nav.nav_intent(said)
                 if not nav_q:
                     text = " ".join(x for x in re.split(r"(?<=[.!?])\s+", text) if not re.search(r"батырма|кнопк|button", x, re.I)) or text
+        if sos_num:
+            # The app cannot call by itself: the person confirms the call on the phone. Never let the answer say
+            # «I am calling», «help is coming»: the truth first, then the AI's own advice (what to do meanwhile).
+            false_claim = re.compile(r"шақырып жатырмын|шақырдым|шақырамын|қоңырау шалып жатырмын|қоңырау шалдым|көмек келеді|келе жатыр|"
+                                     r"вызываю|вызвал|вызову|звоню|позвонил|приедет|едет|выехал|i am calling|i called|on the way|is coming", re.I)
+            kept = [x for x in re.split(r"(?<=[.!?])\s+", text or "") if x and not false_claim.search(x)]
+            ru = is_russian(client_text)
+            truth = ({"103": "Вызов скорой — 103", "102": "Вызов полиции — 102", "101": "Пожарная — 101", "104": "Газовая служба — 104", "112": "Служба спасения — 112"}[sos_num]
+                     + ". Подтвердите звонок на своём телефоне: сам я позвонить не могу.") if ru else (
+                     {"103": "Жедел жәрдем — 103", "102": "Полиция — 102", "101": "Өрт сөндіру — 101", "104": "Газ қызметі — 104", "112": "Құтқару қызметі — 112"}[sos_num]
+                     + ". Қоңырауды телефоныңыздан өзіңіз растаңыз: мен өзім қоңырау шала алмаймын.")
+            text = " ".join([truth] + kept)
+        if sos_num:  # the phone opens the SOS window on this number (in voice mode), or shows its call button
+            extra = json.loads(photos) if photos else {}
+            extra["sos"] = sos_num
+            photos = json.dumps(extra, ensure_ascii=False)
+            nav_q = None
         tour = bool(photos) and '"name"' in photos
         if not nav_q and not tour:
             nav_q = nav.nav_intent(client_text)
@@ -1178,6 +1221,10 @@ class Handler(BaseHTTPRequestHandler):
                     if who not in ("client", "ai") or not text:
                         continue
                     nav_q = nav.nav_intent(last_client) if who == "ai" and last_client else None
+                    sm = SOS_MARK.search(text) if who == "ai" else None
+                    sos_photos = json.dumps({"sos": sm.group(1)}) if sm else None
+                    if sm:
+                        text = SOS_MARK.sub("", text).strip() or "Жедел қызметке қоңырау"
                     m = NAV_MARK.search(text) if who == "ai" else None
                     if m:  # the AI opened the way (show_way): keep it as the chat's «Жол көрсету» button
                         nav_q = m.group(1).strip()
@@ -1185,8 +1232,8 @@ class Handler(BaseHTTPRequestHandler):
                     if who == "client":
                         last_client = text
                     c.execute(
-                        "INSERT INTO messages(req, who, text, provider, ts, nav) VALUES(?,?,?,?,?,?)",
-                        (req_id, who, text, "live" if who == "ai" else None, now + i * 0.001, nav_q),
+                        "INSERT INTO messages(req, who, text, provider, ts, nav, photos) VALUES(?,?,?,?,?,?,?)",
+                        (req_id, who, text, "live" if who == "ai" else None, now + i * 0.001, nav_q, sos_photos),
                     )
                 c.execute(
                     "UPDATE requests SET updated=?, admin_seen=0, status=CASE WHEN status='new' THEN 'ai_answered' ELSE status END WHERE id=?",

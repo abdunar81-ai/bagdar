@@ -547,7 +547,7 @@ function addBubble(m) {
     el.append(f, cr);
   }
   if (!b.dataset.done) el.append(b);
-  const sos = !mine && m.who !== 'call' ? sosButtons(m.text) : null;
+  const sos = !mine && m.who !== 'call' ? sosButtons(m.text, pics && pics.sos) : null;
   if (sos) el.append(sos);
   if (m.nav && !mine) {
     const ru = /[а-я]/i.test(m.text || '') && !/[әғқңөұүһі]/i.test(m.text || '');
@@ -773,8 +773,12 @@ async function poll() {
         const words = spokenText(replied);
         setVoiceText(words);
         // The way was asked for: no button to press here; it opens by itself after the answer and is read aloud.
+        const sosN = !opened && (() => { try { return JSON.parse(replied.photos || '{}').sos; } catch { return null; } })();
         const navQ = replied.nav && !opened && window.openNav && !(window.navIsOpen && window.navIsOpen()) ? replied.nav : null;
-        if (navQ) {
+        if (sosN) { // «жедел жәрдем шақыр»: the answer, then the SOS window on that number
+          if (Talk.on) Talk.stop(false);
+          speak(words, true, () => { if (S.voice) openSos(sosN); });
+        } else if (navQ) {
           if (Talk.on) Talk.stop(false);
           speak(words, true, () => { if (S.voice && !window.navIsOpen()) window.openNav(navQ); });
         } else if (Talk.on) Talk.answered(words);
@@ -1156,13 +1160,44 @@ const SOS = {
   '112': ['Бірыңғай құтқару қызметі', 'Служба спасения'], '103': ['Жедел жәрдем', 'Скорая помощь'],
   '102': ['Полиция', 'Полиция'], '101': ['Өрт сөндіру', 'Пожарная'], '104': ['Газ қызметі', 'Газовая служба'],
 };
-function openSos() {
+const SOS_WORDS = { '112': 'Жүз он екі', '103': 'Жүз үш', '102': 'Жүз екі', '101': 'Жүз бір', '104': 'Жүз төрт' };
+const isIOS = !/Android/i.test(navigator.userAgent)
+  && (/iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+// Where the phone's own «Call» button is, once the app hands the number over (the page cannot read that window).
+const PHONE_HINT = isIOS
+  ? 'Телефон «Қоңырау шалу керек пе» деп сұрайды: экранның ортасындағы терезенің оң жақ батырмасын басыңыз.'
+  : 'Телефонның теру терезесі ашылады: экранның ең төменгі ортасындағы жасыл батырманы басыңыз.';
+/* The SOS window. `num`: the number asked for («жедел жәрдем шақыр»): the frame is put on it, and one
+   double tap anywhere calls it. In voice mode everything is said aloud. */
+function openSos(num) {
   $('#sos').hidden = false;
   $('#sos-bg').hidden = false;
-  $('#sos .sos-call').focus();
-  if (S.voice) speak('Жедел көмек. Жүз он екі: құтқару қызметі. Жүз үш: жедел жәрдем. Жүз екі: полиция. Жүз бір: өрт сөндіру. '
-    + 'Керек нөмірді екі рет түртсеңіз, телефон қоңырау шалады.', false);
+  const target = (num && $(`#sos [data-num="${num}"]`)) || $('#sos .sos-call');
+  target.focus();
+  if (!S.voice) return;
+  if (window.SR) window.SR.mark(target, false); // the frame on it; what to say is said here
+  const first = !store.get('cc_sos_heard');
+  store.set('cc_sos_heard', '1');
+  const words = num && SOS[num]
+    ? `${SOS_WORDS[num]}, ${SOS[num][0]}. Қоңырау шалу үшін экранды екі рет түртіңіз.`
+    : 'Жедел көмек. Жүз он екі: құтқару қызметі. Жүз үш: жедел жәрдем. Жүз екі: полиция. Жүз бір: өрт сөндіру. '
+      + 'Саусағыңызды оңға сырғытсаңыз, келесі нөмірге өтемін. Екі рет түртсеңіз, қоңырау шалынады.';
+  speak(words + (first ? ' ' + PHONE_HINT : ''), false);
 }
+// A number pressed in voice mode: say the call out loud first, then hand it to the phone. Short, so the
+// phone still counts it as the person's own tap (it opens the dialler only within a few seconds of one).
+document.addEventListener('click', (e) => {
+  const a = e.target.closest && e.target.closest('a[href^="tel:"]');
+  if (!a || !S.voice) return;
+  e.preventDefault();
+  const num = a.getAttribute('href').slice(4);
+  const href = a.href;
+  let gone = false;
+  const go = () => { if (!gone) { gone = true; location.href = href; } };
+  beep(660, 80);
+  speak(`${SOS_WORDS[num] || num}. Қоңырау шалып жатырмын.`, false, go);
+  setTimeout(go, 2600);
+}, true);
 function closeSos() { $('#sos').hidden = true; $('#sos-bg').hidden = true; $('#sos-btn').focus(); }
 $('#sos-btn').onclick = openSos;
 $('#v-sos').onclick = openSos;
@@ -1170,8 +1205,8 @@ $('#sos-x').onclick = closeSos;
 $('#sos-bg').onclick = closeSos;
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#sos').hidden) closeSos(); });
 // An answer that tells to call 103 or 112 gets buttons that call them.
-function sosButtons(text) {
-  const nums = [...new Set((text || '').match(/(?<![\d+])(?:101|102|103|104|112)(?!\d)/g) || [])];
+function sosButtons(text, asked) {
+  const nums = [...new Set([asked, ...((text || '').match(/(?<![\d+])(?:101|102|103|104|112)(?!\d)/g) || [])].filter((n) => SOS[n]))];
   if (!nums.length) return null;
   const ru = /[а-я]/i.test(text) && !/[әғқңөұүһі]/i.test(text);
   const row = document.createElement('div');

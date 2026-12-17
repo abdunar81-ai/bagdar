@@ -523,3 +523,4 @@ textarea, input, select { font-size: max(16px, 1em); }
   .topbar .chip .i { width: 18px; height: 18px; }
 }
 @media (max-width: 350px) { #history-btn .lbl { display: none; } }
+.sos-note.small { font-size: 12.5px; }

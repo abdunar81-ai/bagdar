@@ -88,11 +88,21 @@ const Live = {
   onTool(tc) {
     const calls = tc.functionCalls || [];
     const way = calls.find((c) => c.name === 'show_way');
+    const sos = calls.find((c) => c.name === 'call_emergency');
     try {
       this.ws.send(JSON.stringify({ toolResponse: { functionResponses: calls.map((c) => ({
-        id: c.id, name: c.name, response: { result: c.name === 'show_way' ? 'opening the way now' : 'unknown tool' },
+        id: c.id, name: c.name, response: { result: c.name === 'show_way' ? 'opening the way now' : c.name === 'call_emergency' ? 'opening the call now; the person confirms it on the phone' : 'unknown tool' },
       })) } }));
     } catch { /* closed */ }
+    if (sos) { // the conversation ends after its last words, and the SOS window opens on that number
+      const n = String((sos.args && sos.args.number) || '112');
+      this.add('ai', ` [ШАҚЫРУ: ${n}]`);
+      this.goSos = n;
+      clearTimeout(this.goTimer);
+      this.goTimer = setTimeout(() => this.openWay(), 5000);
+      if (!this.sources.length) setTimeout(() => this.openWay(), 1200);
+      return;
+    }
     if (!way) return;
     const place = String((way.args && way.args.place) || '').trim().slice(0, 200);
     if (!place) return;
@@ -103,11 +113,12 @@ const Live = {
     if (!this.sources.length) setTimeout(() => this.openWay(), 1500);
   },
   async openWay() {
-    const place = this.goTo;
-    if (!place) return;
-    this.goTo = null;
+    const place = this.goTo, sos = this.goSos;
+    if (!place && !sos) return;
+    this.goTo = null; this.goSos = null;
     clearTimeout(this.goTimer);
     await this.stop();
+    if (sos) return openSos(sos);
     if (window.openNav && !(window.navIsOpen && window.navIsOpen())) window.openNav(place);
   },
 
@@ -160,7 +171,7 @@ const Live = {
     s.onended = () => {
       this.sources = this.sources.filter((x) => x !== s);
       if (!this.sources.length && this.on) {
-        if (this.goTo) return setTimeout(() => this.openWay(), 400);
+        if (this.goTo || this.goSos) return setTimeout(() => this.openWay(), 400);
         this.phase = 'listening'; liveUi();
       }
     };
