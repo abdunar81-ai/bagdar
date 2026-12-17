@@ -82,7 +82,10 @@ WEAK_WORDS = [
 
 STOP = set("мен маған керек қайда жақын ең қалай бар барам жол көрсет көрсетіңіз бар ма бір осы мына "
            "где как мне нужно нужна нужен ближайший ближайшая ближайшее рядом пройти дойти добраться "
-           "найти покажи дорогу маршрут до в на к и пожалуйста өтінемін".split())
+           "найти покажи дорогу маршрут до в на к и пожалуйста өтінемін "
+           # asking about a place, not part of its name
+           "туралы айт айтшы айтыңыз айтып айтып берші берші беріңіз беріңізші көрсетші көрсетіңізші білгім келеді "
+           "ақпарат мәлімет қандай қай деген расскажи про об о покажи информация информацию что такое где находится".split())
 
 
 def low(s):
@@ -123,9 +126,11 @@ def nav_intent(text):
 
 
 def category_of(q):
+    """The kind of place asked for. A keyword counts only at the start of a word: «еда» (food) is not
+    in «педагогикалық», «дәрі» is in «дәріхана»."""
     q = low(q)
     for i, (kws, _, _, _) in enumerate(CATS):
-        if any(k in q for k in kws):
+        if any(re.search(r"(?<![\wәғқңөұүһі])" + re.escape(k), q) for k in kws):
             return i
     return None
 
@@ -256,14 +261,27 @@ def number_rank(name, ci, num, sub=None):
     return 50 if any(k in name for k in CATS[ci][0]) else None
 
 
+# Words of official names said in Kazakh and written in Russian in the map data (stems, folded)
+NAME_SYN = {
+    "кызд": ("женск", "кызд"), "айел": ("женск", "айел"), "улт": ("национальн", "улт"), "мемлекет": ("государствен", "мемлекет"),
+    "педагогика": ("педагогич", "педагогика"), "калалык": ("городск", "калалык"), "облыстык": ("областн", "облыстык"),
+    "балал": ("детск", "балал"), "орталык": ("централь", "центр", "орталык"), "мураж": ("музе", "мураж"),
+    "саябак": ("парк", "саябак"), "алан": ("площад", "алан"), "мектеб": ("школ", "мектеб"), "мектеп": ("школ", "мектеп"),
+    "емхан": ("поликлиник", "емхан"), "аурухан": ("больниц", "аурухан"), "университ": ("университет",),
+    "казак": ("казах", "казак"), "техникалык": ("техническ", "техникалык"), "медициналык": ("медицинск", "медициналык"),
+}
+
+
 def name_hits(places, words):
-    """Places whose names hold every word (its stem), in Kazakh, Russian or Latin spelling."""
+    """Places whose names hold every word (its stem), in Kazakh, Russian or Latin spelling.
+    Common words of official names also match their Russian form («қыздар» = «женский»)."""
     stems = [fold(w[:max(4, len(w) - 2)]) for w in words]
+    alts = [next((v for k, v in NAME_SYN.items() if w.startswith(k)), (w,)) for w in stems]
     lat_stems = [translit(w) for w in stems]
     hits = []
     for p in places:
         names = fold(" ".join(p.get(k, "") for k in ("n", "kk", "ru", "br", "en")))
-        if names and (all(w in names for w in stems) or all(w in names for w in lat_stems)):
+        if names and (all(any(a in names for a in alt) for alt in alts) or all(w in names for w in lat_stems)):
             hits.append(p)
     return hits
 
@@ -490,7 +508,10 @@ def place_card(query, at=None):
     if not places or missing:
         return None
     # by name: the first that is a place of its own, not a bus stop named after it
-    p = next((x for x in places if not x.get("tag", "").startswith(("public_transport", "highway"))), None)
+    own_kind = [x for x in places if not x.get("tag", "").startswith(("public_transport", "highway"))]
+    if not re.search(r"кітапхана|библиотек|library", low(query)):  # a university's library is not the university
+        own_kind = [x for x in own_kind if x.get("tag") != "amenity=library" and "библиотек" not in low(x.get("name_ru", ""))]
+    p = next((x for x in own_kind if big_tag(x.get("tag", ""))), None) or (own_kind[0] if own_kind else None)  # the university before its library
     if p and source == "2gis" and not p.get("address") and not p.get("kind_ru"):
         # 2GIS gave a bare point (a building or an area, not the organisation): our own data says more
         own = search_osm(lm["name"] if lm else query, lat, lon, 5)

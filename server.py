@@ -836,6 +836,8 @@ def ai_reply(req_id):
                 if not street or aerial or (at_ and nav.dist_m(at_[0], at_[1], card["lat"], card["lon"]) > 300):
                     street = {"title": ", ".join(x for x in (card["name_ru"], card["address"]) if x),
                               "url": f"https://www.google.com/maps?q={card['lat']:.6f},{card['lon']:.6f}&t=k&z=18&hl=ru&output=embed"}
+            # the card is shown or not by the site: the AI never promises one
+            text = " ".join(x for x in re.split(r"(?<=[.!?])\s+", text) if not re.search(r"карточк|card", x, re.I)) or text
             if card and after:
                 card["after"] = after[:300]
             elif after:
