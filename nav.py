@@ -491,6 +491,12 @@ def place_card(query, at=None):
         return None
     # by name: the first that is a place of its own, not a bus stop named after it
     p = next((x for x in places if not x.get("tag", "").startswith(("public_transport", "highway"))), None)
+    if p and source == "2gis" and not p.get("address") and not p.get("kind_ru"):
+        # 2GIS gave a bare point (a building or an area, not the organisation): our own data says more
+        own = search_osm(lm["name"] if lm else query, lat, lon, 5)
+        own = next((x for x in own if not x.get("tag", "").startswith(("public_transport", "highway"))), None)
+        if own and dist_m(own["lat"], own["lon"], p["lat"], p["lon"]) < 500:
+            p, source = own, "osm"
     if not p or not is_big(p, ci) or p["dist"] > 40000:
         return None
     city = city_at(p["lat"], p["lon"])
