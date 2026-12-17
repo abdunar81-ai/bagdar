@@ -64,6 +64,9 @@
       <svg class="i" aria-hidden="true"><use href="/icons.svg#history"/></svg><span class="lbl">Өтініштер</span>
     </button>
     <div class="topbar-right">
+      <button id="sos-btn" class="chip sos" aria-label="Жедел көмек: 112, 103, 102, 101 нөмірлеріне қоңырау">
+        <svg class="i" aria-hidden="true"><use href="/icons.svg#phone"/></svg><span class="lbl">SOS</span>
+      </button>
       <button id="mode-btn" class="chip" aria-pressed="false" aria-label="Дауыстық режим">
         <svg class="i" aria-hidden="true"><use href="/icons.svg#eye-off"/></svg><span class="lbl" id="mode-lbl">Дауыс</span>
       </button>
@@ -107,6 +110,7 @@
           <button id="v-photo" class="btn big"><svg class="i" aria-hidden="true"><use href="/icons.svg#camera"/></svg>Суретке түсіру</button>
           <button id="v-repeat" class="btn big"><svg class="i" aria-hidden="true"><use href="/icons.svg#repeat"/></svg>Қайталау</button>
         </div>
+        <button id="v-sos" class="btn big danger"><svg class="i" aria-hidden="true"><use href="/icons.svg#phone"/></svg>Жедел көмек: 112, 103, 102</button>
         <!-- Hands-free: it listens, sends when the person stops talking, reads the answer, listens again. -->
         <!-- Live: Gemini listens and speaks directly, like a phone call with the AI. -->
         <button id="v-live" class="btn big v-chat" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="/icons.svg#headset"/></svg><span id="v-live-lbl">Тікелей сөйлесу</span></button>
@@ -149,6 +153,23 @@
   <button id="new-req" class="btn primary"><svg class="i" aria-hidden="true"><use href="/icons.svg#plus"/></svg>Жаңа өтініш</button>
   <ul id="req-list" class="req-list"></ul>
 </aside>
+
+<!-- Emergency numbers: each one opens the phone's own dialler (tel:), free to call -->
+<div id="sos-bg" class="drawer-bg" hidden></div>
+<div id="sos" class="sos-sheet" hidden role="dialog" aria-modal="true" aria-labelledby="sos-title">
+  <div class="drawer-head">
+    <h2 id="sos-title">Жедел көмек</h2>
+    <button id="sos-x" class="round small" aria-label="Жабу"><svg class="i" aria-hidden="true"><use href="/icons.svg#close"/></svg></button>
+  </div>
+  <p class="sos-note">Басыңыз, телефон сол нөмірге қоңырау шалады. Барлығы тегін.</p>
+  <div class="sos-list">
+    <a class="sos-call main" href="tel:112"><b>112</b><span>Бірыңғай құтқару қызметі<small>Кез келген қауіпті жағдайда</small></span></a>
+    <a class="sos-call" href="tel:103"><b>103</b><span>Жедел жәрдем<small>Скорая помощь</small></span></a>
+    <a class="sos-call" href="tel:102"><b>102</b><span>Полиция<small>Полиция</small></span></a>
+    <a class="sos-call" href="tel:101"><b>101</b><span>Өрт сөндіру қызметі<small>Пожарная служба</small></span></a>
+    <a class="sos-call" href="tel:104"><b>104</b><span>Газ қызметі<small>Газовая служба</small></span></a>
+  </div>
+</div>
 
 <!-- Call -->
 <div id="call" class="call-screen" hidden role="dialog" aria-modal="true" aria-labelledby="call-title">

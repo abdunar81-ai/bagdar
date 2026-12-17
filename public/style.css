@@ -86,6 +86,8 @@ mark { background: var(--lime); color: var(--ink); padding: 0 .15em; }
 .chip:hover { background: var(--soft); }
 .chip.call { background: var(--ink); color: #fff; }
 .chip.call:hover { background: #2a2a2a; }
+.chip.sos { background: var(--red); border-color: var(--red); color: #fff; }
+.chip.sos:hover { background: #cf3a3f; }
 .chip[aria-pressed="true"] { background: var(--lime); }
 .live-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--lime); box-shadow: 0 0 0 0 rgba(200,245,96,.7); animation: live 1.6s infinite; }
 @keyframes live { 70% { box-shadow: 0 0 0 7px rgba(200,245,96,0); } 100% { box-shadow: 0 0 0 0 rgba(200,245,96,0); } }
@@ -484,3 +486,40 @@ textarea, input, select { font-size: max(16px, 1em); }
 .pc-map-hint .i { width: 16px; height: 16px; }
 .pc-map-osm { position: absolute; right: 6px; bottom: 4px; z-index: 500; font-size: 9px; color: #333; background: rgba(255,255,255,.75); padding: 0 3px; border-radius: 3px; }
 @media (max-width: 380px) { .pc-photo { flex-basis: 92px; height: 84px; } }
+
+/* ---------- emergency numbers ---------- */
+.sos-sheet {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 11; margin: 0 auto; width: min(520px, 100%);
+  background: var(--bg); border: 2px solid var(--ink); border-bottom: 0; border-radius: 18px 18px 0 0;
+  display: flex; flex-direction: column; gap: 10px; padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
+  max-height: 92dvh; overflow-y: auto; animation: rise .22s ease-out;
+}
+@keyframes rise { from { transform: translateY(100%); } }
+.sos-note { margin: 0; color: var(--muted); font-size: 14px; }
+.sos-list { display: grid; gap: 8px; }
+.sos-call {
+  display: flex; align-items: center; gap: 14px; min-height: 64px; padding: 10px 14px;
+  border: 2px solid var(--ink); border-radius: 12px; background: #fff; color: var(--ink); text-decoration: none;
+}
+.sos-call:active { transform: translate(2px, 2px); }
+.sos-call b { flex: 0 0 64px; font: 800 28px/1 var(--display); color: var(--red); }
+.sos-call span { display: flex; flex-direction: column; font-weight: 700; font-size: 16px; line-height: 1.25; }
+.sos-call small { font-weight: 500; font-size: 12.5px; color: var(--muted); }
+.sos-call.main { background: var(--red); border-color: var(--red); color: #fff; }
+.sos-call.main b, .sos-call.main small { color: #fff; }
+.v-panel-sos, #v-sos { margin-top: 2px; }
+/* call buttons under an answer that names an emergency number */
+.sos-inline { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.sos-inline a {
+  display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border-radius: 999px;
+  background: var(--red); color: #fff; font-weight: 800; font-size: 14px; text-decoration: none;
+}
+.sos-inline a .i { width: 16px; height: 16px; }
+/* narrow phones: four buttons on the top bar, so they keep close and small */
+@media (max-width: 400px) {
+  .topbar { gap: 6px; padding-left: 8px; padding-right: 8px; }
+  .topbar-right { gap: 6px; }
+  .topbar .chip { padding: 6px 8px; gap: 6px; letter-spacing: 0; }
+  .topbar .chip .i { width: 18px; height: 18px; }
+}
+@media (max-width: 350px) { #history-btn .lbl { display: none; } }

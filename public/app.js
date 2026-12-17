@@ -547,6 +547,8 @@ function addBubble(m) {
     el.append(f, cr);
   }
   if (!b.dataset.done) el.append(b);
+  const sos = !mine && m.who !== 'call' ? sosButtons(m.text) : null;
+  if (sos) el.append(sos);
   if (m.nav && !mine) {
     const ru = /[а-я]/i.test(m.text || '') && !/[әғқңөұүһі]/i.test(m.text || '');
     const nb = document.createElement('button');
@@ -1148,6 +1150,35 @@ $('#v-repeat').onclick = () => speak(S.lastSpoken || $('#v-last').textContent);
 $('#mode-btn').onclick = () => setVoiceMode(!S.voice, !S.voice);
 
 $('#history-btn').onclick = openDrawer;
+
+/* ---------------------------------------------------------------- emergency numbers */
+const SOS = {
+  '112': ['Бірыңғай құтқару қызметі', 'Служба спасения'], '103': ['Жедел жәрдем', 'Скорая помощь'],
+  '102': ['Полиция', 'Полиция'], '101': ['Өрт сөндіру', 'Пожарная'], '104': ['Газ қызметі', 'Газовая служба'],
+};
+function openSos() {
+  $('#sos').hidden = false;
+  $('#sos-bg').hidden = false;
+  $('#sos .sos-call').focus();
+  if (S.voice) speak('Жедел көмек. Жүз он екі: құтқару қызметі. Жүз үш: жедел жәрдем. Жүз екі: полиция. Жүз бір: өрт сөндіру. '
+    + 'Керек нөмірді екі рет түртсеңіз, телефон қоңырау шалады.', false);
+}
+function closeSos() { $('#sos').hidden = true; $('#sos-bg').hidden = true; $('#sos-btn').focus(); }
+$('#sos-btn').onclick = openSos;
+$('#v-sos').onclick = openSos;
+$('#sos-x').onclick = closeSos;
+$('#sos-bg').onclick = closeSos;
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#sos').hidden) closeSos(); });
+// An answer that tells to call 103 or 112 gets buttons that call them.
+function sosButtons(text) {
+  const nums = [...new Set((text || '').match(/(?<![\d+])(?:101|102|103|104|112)(?!\d)/g) || [])];
+  if (!nums.length) return null;
+  const ru = /[а-я]/i.test(text) && !/[әғқңөұүһі]/i.test(text);
+  const row = document.createElement('div');
+  row.className = 'sos-inline';
+  row.innerHTML = nums.map((n) => `<a href="tel:${n}" aria-label="${n}, ${SOS[n][ru ? 1 : 0]}: ${ru ? 'позвонить' : 'қоңырау шалу'}">${icon('phone')}${n} · ${SOS[n][ru ? 1 : 0]}</a>`).join('');
+  return row;
+}
 $('#drawer-x').onclick = closeDrawer;
 $('#drawer-bg').onclick = closeDrawer;
 $('#new-req').onclick = () => {
