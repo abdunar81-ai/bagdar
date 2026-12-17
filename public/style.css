@@ -455,3 +455,32 @@ textarea, input, select { font-size: max(16px, 1em); }
 .place-photos figure { position: relative; flex: 0 0 auto; margin: 0; }
 .place-photos figure img { display: block; }
 .place-photos figcaption { margin-top: 3px; font-size: 12px; font-weight: 600; }
+
+/* ---------- place card (a big place asked about: picture, name, facts, then a small map) ---------- */
+.place-card {
+  display: flex; gap: 12px; align-items: flex-start; width: min(100%, 440px); margin-top: 6px; padding: 10px;
+  border: 2px solid var(--ink); border-radius: 12px; background: #fff;
+}
+.pc-photo { flex: 0 0 112px; height: 96px; border-radius: 10px; overflow: hidden; background: #EDEFF2; display: flex; align-items: center; justify-content: center; }
+.pc-photo img { width: 100%; height: 100%; object-fit: cover; cursor: pointer; display: block; }
+.pc-photo iframe { width: 100%; height: 100%; border: 0; pointer-events: none; }
+.pc-photo .i { width: 34px; height: 34px; color: #8a9099; }
+.pc-info { flex: 1; min-width: 0; font-size: 14px; line-height: 1.35; }
+.pc-name { font-weight: 800; font-size: 16px; line-height: 1.25; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.pc-kind { font-size: 12.5px; color: #5b6068; margin-top: 2px; }
+.pc-info ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 3px; }
+.pc-info li { overflow-wrap: anywhere; }
+.pc-info a { color: inherit; font-weight: 700; text-decoration: underline dotted; text-underline-offset: 3px; }
+.msg .pc-after { margin-top: 6px; }
+.pc-map {
+  position: relative; display: block; width: min(100%, 440px); height: 130px; margin-top: 6px; padding: 0;
+  border: 2px solid var(--ink); border-radius: 12px; overflow: hidden; background: #EDEFF2; cursor: pointer; font: inherit;
+}
+.pc-map-tiles { position: absolute; inset: 0; z-index: 0; }
+.pc-map-hint {
+  position: absolute; left: 8px; bottom: 8px; z-index: 500; display: inline-flex; gap: 6px; align-items: center;
+  padding: 6px 10px; border-radius: 999px; background: var(--ink); color: #fff; font-size: 13px; font-weight: 700;
+}
+.pc-map-hint .i { width: 16px; height: 16px; }
+.pc-map-osm { position: absolute; right: 6px; bottom: 4px; z-index: 500; font-size: 9px; color: #333; background: rgba(255,255,255,.75); padding: 0 3px; border-radius: 3px; }
+@media (max-width: 380px) { .pc-photo { flex-basis: 92px; height: 84px; } }

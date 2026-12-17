@@ -501,7 +501,13 @@ function addBubble(m) {
     try { pics = typeof m.photos === 'string' ? JSON.parse(m.photos) : m.photos; } catch { /* ignore */ }
     if (Array.isArray(pics)) pics = { items: pics.map((u) => ({ url: u })) }; // how older messages kept them
   }
-  if (pics && pics.items && pics.items.length) {
+  const card = pics && pics.place;
+  if (card) { // the place card shows the place's own picture: no separate strip or street frame
+    el.append(b);
+    placeCard(el, m, card, pics);
+    b.dataset.done = '1';
+  }
+  if (!card && pics && pics.items && pics.items.length) {
     const strip = document.createElement('div');
     strip.className = 'place-photos';
     pics.items.forEach((x, i) => {
@@ -528,7 +534,7 @@ function addBubble(m) {
       el.append(cr);
     }
   }
-  if (pics && pics.street && /^https:\/\/www\.google\.com\/maps(\/embed\?pb=|\?q=[\d.,-]+&t=k&)/.test(pics.street.url)) {
+  if (!card && pics && pics.street && STREET_URL.test(pics.street.url)) {
     const f = document.createElement('iframe'); // the building as seen from the street
     f.className = 'place-street';
     f.src = pics.street.url;
@@ -540,7 +546,7 @@ function addBubble(m) {
     cr.textContent = pics.street.title || '';
     el.append(f, cr);
   }
-  el.append(b);
+  if (!b.dataset.done) el.append(b);
   if (m.nav && !mine) {
     const ru = /[а-я]/i.test(m.text || '') && !/[әғқңөұүһі]/i.test(m.text || '');
     const nb = document.createElement('button');
@@ -556,6 +562,128 @@ function addBubble(m) {
   box.append(el);
   box.scrollTop = box.scrollHeight;
   return el;
+}
+
+/* ---------------------------------------------------------------- place card
+   Like a search answer: the AI's line, then the place (its picture, name, address, phone, hours,
+   website), the AI's follow-up question, and a small map; tapping the map opens the full map with
+   the way there. The facts come from the map data on the server, never from the AI. */
+const STREET_URL = /^https:\/\/www\.google\.com\/maps(\/embed\?pb=|\?q=[\d.,-]+&t=k&)/;
+const escH = (x) => String(x || '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+const isRu = (t) => /[а-я]/i.test(t || '') && !/[әғқңөұүһі]/i.test(t || '');
+function walkText(d, ru) {
+  if (d == null) return '';
+  const far = d >= 1000 ? (d / 1000).toFixed(1).replace('.', ',') + ' км' : Math.max(10, Math.round(d / 10) * 10) + ' м';
+  const min = Math.max(1, Math.round(d / 1.25 / 60));
+  return d > 5000 ? far : `${far}, ${ru ? 'пешком' : 'жаяу'} ${min} ${ru ? 'мин' : 'мин'}`;
+}
+function placeCard(el, m, c, pics) {
+  const ru = isRu(m.text);
+  const L1 = ru ? { addr: 'Адрес', phone: 'Телефон', hours: 'Часы работы', web: 'Официальный сайт', far: 'Расстояние', map: 'Открыть на карте' }
+    : { addr: 'Мекенжайы', phone: 'Телефон', hours: 'Жұмыс уақыты', web: 'Ресми сайты', far: 'Қашықтығы', map: 'Картада ашу' };
+  const name = ru ? c.name_ru : c.name;
+  const kind = [ru ? c.kind_ru : c.kind_kk, ru ? c.city_ru : c.city_kk].filter(Boolean).join(' · ');
+  const hours = ru ? c.hours_ru : c.hours_kk;
+  const box = document.createElement('div');
+  box.className = 'place-card';
+  const ph = document.createElement('div');
+  ph.className = 'pc-photo';
+  const first = pics.items && pics.items[0];
+  if (first) {
+    const own = first.url.startsWith('/api/');
+    const im = document.createElement('img');
+    im.src = own ? first.url + '&w=500' : first.url;
+    im.referrerPolicy = 'no-referrer';
+    im.alt = `${name}${first.credit ? '. ' + first.credit : ''}`;
+    im.onerror = () => { im.remove(); ph.innerHTML = icon('building'); };
+    im.onclick = () => window.viewImage(own ? first.url + '&w=1400' : (first.full || first.url), im.alt);
+    ph.append(im);
+  } else if (pics.street && STREET_URL.test(pics.street.url)) {
+    const f = document.createElement('iframe'); // the building as seen from the street
+    f.src = pics.street.url;
+    f.title = pics.street.title || name;
+    f.loading = 'lazy';
+    f.referrerPolicy = 'no-referrer-when-downgrade';
+    ph.append(f);
+  } else {
+    ph.classList.add('none');
+    ph.innerHTML = icon('building');
+  }
+  const info = document.createElement('div');
+  info.className = 'pc-info';
+  const rows = [];
+  if (c.address) rows.push(`<li><b>${L1.addr}:</b> ${escH(c.address)}</li>`);
+  if (c.phone) rows.push(`<li><b>${L1.phone}:</b> <a href="tel:${escH(c.phone.replace(/[^+\d]/g, ''))}">${escH(c.phone)}</a></li>`);
+  if (hours) rows.push(`<li><b>${L1.hours}:</b> ${escH(hours)}</li>`);
+  if (c.dist != null) rows.push(`<li><b>${L1.far}:</b> ${escH(walkText(c.dist, ru))}</li>`);
+  if (/^https?:\/\//.test(c.web || '')) rows.push(`<li><a href="${escH(c.web)}" target="_blank" rel="noopener noreferrer">${L1.web}</a></li>`);
+  info.innerHTML = `<div class="pc-name">${escH(name)}</div>${kind ? `<div class="pc-kind">${escH(kind)}</div>` : ''}<ul>${rows.join('')}</ul>`;
+  box.append(ph, info);
+  el.append(box);
+  if (pics.items && pics.items.length && pics.items.some((x) => x.credit)) {
+    const cr = document.createElement('div');
+    cr.className = 'photo-credit';
+    cr.textContent = [...new Set(pics.items.map((x) => x.credit).filter(Boolean))].join(' · ');
+    el.append(cr);
+  }
+  if (c.after) {
+    const a = document.createElement('div');
+    a.className = 'bubble pc-after';
+    a.textContent = c.after;
+    el.append(a);
+  }
+  // the small map: tapping it opens the full map, with the way to this place
+  const mapBox = document.createElement('button');
+  mapBox.type = 'button';
+  mapBox.className = 'pc-map';
+  mapBox.setAttribute('aria-label', `${L1.map}: ${name}`);
+  mapBox.innerHTML = `<div class="pc-map-tiles"></div><span class="pc-map-hint">${icon('route')}${L1.map}</span><span class="pc-map-osm">© OpenStreetMap</span>`;
+  mapBox.onclick = () => window.openNav && window.openNav(name, {
+    name: c.name, name_ru: c.name_ru, lat: c.lat, lon: c.lon, address: c.address, phone: c.phone,
+    hours: ru ? c.hours_ru : c.hours_kk, levels: c.levels, cat_kk: c.kind_kk, cat_ru: c.kind_ru,
+  }, ru ? 'ru' : 'kk');
+  el.append(mapBox);
+  // drawn when it is on screen: a map made while the chat is closed has no size and stays blank
+  if ('IntersectionObserver' in window) {
+    const seen = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) miniMap(mapBox.firstElementChild, c); });
+    seen.observe(mapBox);
+  } else requestAnimationFrame(() => miniMap(mapBox.firstElementChild, c));
+}
+function miniMap(div, c) {
+  if (!window.loadLeaflet) return;
+  window.loadLeaflet().then(() => {
+    if (div._map) return div._map.invalidateSize();
+    if (!div.isConnected || !div.offsetWidth) return;
+    const map = L.map(div, { zoomControl: false, attributionControl: false, dragging: false, touchZoom: false, doubleClickZoom: false,
+      scrollWheelZoom: false, boxZoom: false, keyboard: false, tap: false }).setView([c.lat, c.lon], 16);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(map);
+    L.marker([c.lat, c.lon], { interactive: false, keyboard: false, icon: L.divIcon({ className: '', html: `<div class="map-pin">${icon('pin')}</div>`, iconSize: [36, 44], iconAnchor: [18, 42] }) }).addTo(map);
+    div._map = map;
+  }).catch(() => { div.parentElement.classList.add('nomap'); });
+}
+// What voice mode reads for an answer with a place card: the line, the place, then the question.
+function spokenText(m) {
+  let pics = null;
+  try { pics = typeof m.photos === 'string' ? JSON.parse(m.photos) : m.photos; } catch { /* none */ }
+  const c = pics && pics.place;
+  if (!c) return m.text || '';
+  const ru = isRu(m.text);
+  const parts = [m.text || '', ru ? c.name_ru : c.name];
+  if (c.address) parts.push(`${ru ? 'Адрес' : 'Мекенжайы'}: ${c.address}`);
+  const h = ru ? c.hours_ru : c.hours_kk;
+  if (h) parts.push(`${ru ? 'Часы работы' : 'Жұмыс уақыты'}: ${h}`);
+  if (c.dist != null) parts.push(walkText(c.dist, ru));
+  if (c.after) parts.push(c.after);
+  return parts.filter(Boolean).map((x) => { x = x.trim(); return /[.?!]$/.test(x) ? x : x + '.'; }).join(' ');
+}
+// The location the phone already knows (from the map, or allowed before): sent with a message.
+function hereNow() { return S.here && Date.now() - S.here.t < 15 * 60000 ? S.here.at : undefined; }
+if (navigator.permissions && navigator.geolocation) {
+  navigator.permissions.query({ name: 'geolocation' }).then((p) => {
+    if (p.state !== 'granted') return; // never ask here: only the map asks for the location
+    navigator.geolocation.getCurrentPosition((pos) => { S.here = { at: [pos.coords.latitude, pos.coords.longitude], t: Date.now() }; },
+      () => {}, { maximumAge: 600000, timeout: 10000 });
+  }).catch(() => {});
 }
 
 function setTyping(show, text) {
@@ -574,7 +702,7 @@ async function send({ text, photo, voice }) {
   const el = addBubble({ who: 'client', text, photo, voice });
   el.classList.add('pending');
   el.querySelector('.meta').textContent = 'Жіберіліп жатыр…';
-  const item = { body: { text, photo, voice, voice_mode: S.voice }, el };
+  const item = { body: { text, photo, voice, voice_mode: S.voice, at: hereNow() }, el };
   await deliver(item);
 }
 
@@ -640,14 +768,15 @@ async function poll() {
       buzz(60);
       // a live conversation that just ended was already heard: its saved lines are not read again
       if (S.voice && !(typeof Live !== 'undefined' && Date.now() - (Live.endedAt || 0) < 8000)) {
-        setVoiceText(replied.text || '');
+        const words = spokenText(replied);
+        setVoiceText(words);
         // The way was asked for: no button to press here; it opens by itself after the answer and is read aloud.
         const navQ = replied.nav && !opened && window.openNav && !(window.navIsOpen && window.navIsOpen()) ? replied.nav : null;
         if (navQ) {
           if (Talk.on) Talk.stop(false);
-          speak(replied.text || '', true, () => { if (S.voice && !window.navIsOpen()) window.openNav(navQ); });
-        } else if (Talk.on) Talk.answered(replied.text || '');
-        else speak(replied.text || '');
+          speak(words, true, () => { if (S.voice && !window.navIsOpen()) window.openNav(navQ); });
+        } else if (Talk.on) Talk.answered(words);
+        else speak(words);
       }
     }
     const last = d.messages.length ? d.messages[d.messages.length - 1] : null;

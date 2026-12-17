@@ -139,9 +139,11 @@ function drawRoute() {
 }
 
 /* ------------------------------------------------------------ flow */
-async function openNav(q) {
+async function openNav(q, fixed, lang) {
   N.q = q || '';
-  N.lang = /[а-я]/i.test(N.q) && !/[әғқңөұүһі]/i.test(N.q) ? 'ru' : (window.NAV_LANG || 'kk');
+  N.fixed = fixed || null; // one known place (the place card's map): no search, the way goes there
+  N.lang = lang || (/[а-я]/i.test(N.q) && !/[әғқңөұүһі]/i.test(N.q) ? 'ru' : (window.NAV_LANG || 'kk'));
+  if (N.fixed) N.city = Object.keys(CITIES).sort((a, b) => distM([N.fixed.lat, N.fixed.lon], CITIES[a].at) - distM([N.fixed.lat, N.fixed.lon], CITIES[b].at))[0];
   N.places = []; N.idx = 0; N.route = null; N.k = 0; N.lastSpokenK = -1;
   navEl().hidden = false;
   document.body.classList.add('nav-open');
@@ -161,12 +163,20 @@ function closeNav() {
 function locate() {
   if (!navigator.geolocation) return renderNoGeo();
   navigator.geolocation.getCurrentPosition(
-    (pos) => { N.here = [pos.coords.latitude, pos.coords.longitude]; N.approx = false; search(); },
+    (pos) => { N.here = [pos.coords.latitude, pos.coords.longitude]; N.approx = false; shareHere(); search(); },
     () => (N.here && !N.approx ? search() : renderNoGeo()), // the phone lost the signal: the last known place is good enough
     { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 },
   );
 }
+// The chat sends the last known location with a message, so answers are about the person's city.
+function shareHere() { if (typeof S !== 'undefined' && !N.approx) S.here = { at: N.here.slice(), t: Date.now() }; }
 async function search() {
+  if (N.fixed) { // the place card's place: no search
+    N.places = [{ ...N.fixed, dist: Math.round(distM(N.here, [N.fixed.lat, N.fixed.lon])) }];
+    N.missing = null; N.asked = true; N.idx = 0;
+    await ensureMap().catch(() => {});
+    return renderPlace();
+  }
   renderStatus(t('searching'));
   try {
     const r = await fetch(`/api/nearby?q=${encodeURIComponent(N.q)}&lat=${N.here[0]}&lon=${N.here[1]}`, { headers: { 'x-client': CID } });
@@ -247,7 +257,7 @@ function renderMsg(text, retryRoute) {
 function renderNoGeo() {
   N.state = 'nogeo';
   navEl().dataset.view = 'sheet';
-  const named = Object.keys(CITIES).filter((c) => CITIES[c].words.test(N.q));
+  const named = N.fixed ? [N.city] : Object.keys(CITIES).filter((c) => CITIES[c].words.test(N.q));
   const cities = named.length ? named : Object.keys(CITIES);
   ui().innerHTML = `<div class="n-sheet"><p class="n-msg">${esc(t('noGeo'))}</p>
     <button class="n-btn dark" id="n-retry">${t('retry')}</button>
@@ -257,6 +267,14 @@ function renderNoGeo() {
     b.onclick = () => { N.city = b.dataset.city; N.here = CITIES[N.city].at.slice(); N.approx = true; search(); };
   });
   say(t('noGeo'));
+  if (N.fixed) { // from a place card: show the place itself while the location is unknown
+    const f = N.fixed;
+    ensureMap().then(() => {
+      N.layers.clearLayers();
+      L.marker([f.lat, f.lon], { icon: pinIcon('red') }).addTo(N.layers);
+      N.map.setView([f.lat, f.lon], 16);
+    }).catch(() => {});
+  }
 }
 function renderPlace() {
   N.state = 'place';
@@ -425,4 +443,5 @@ document.querySelectorAll('#nav-lang button').forEach((b) => {
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !navEl().hidden) closeNav(); });
 window.openNav = openNav;
+window.loadLeaflet = loadLeaflet;
 window.navIsOpen = () => !navEl().hidden;

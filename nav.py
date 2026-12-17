@@ -187,6 +187,8 @@ def place_out(p, lat, lon, cat_idx):
         "lat": p["lat"], "lon": p["lon"], "address": addr,
         "phone": p.get("ph", ""), "hours": p.get("oh", ""), "levels": p.get("lv", ""),
         "dist": round(dist_m(lat, lon, p["lat"], p["lon"])),
+        "tag": p.get("c", ""), "web": p.get("web", ""), "kind_ru": p.get("kind", ""),
+        "hours_kk": p.get("hours_kk", ""), "hours_ru": p.get("hours_ru", ""),
     }
 
 
@@ -314,7 +316,7 @@ def search_2gis(q, lat, lon, limit):
         q, limit = f"{sub[3] if sub else CATS[ci][3].split(' ')[0]} №{num} {CITIES[city_at(lat, lon)]['ru']}", max(limit, 10)
     params = urllib.parse.urlencode({
         "q": q, "point": f"{lon},{lat}", "radius": 30000 if num else 20000, "sort": "relevance" if num else "distance",
-        "fields": "items.point,items.address,items.contact_groups,items.schedule,items.rubrics",
+        "fields": "items.point,items.address,items.contact_groups,items.schedule,items.rubrics,items.links",
         "page_size": limit, "locale": "ru_KZ", "key": DGIS_KEY,
     })
     req = urllib.request.Request("https://catalog.api.2gis.com/3.0/items?" + params, headers={"user-agent": UA})
@@ -326,6 +328,7 @@ def search_2gis(q, lat, lon, limit):
         if not pt:
             continue
         p = {"lat": pt["lat"], "lon": pt["lon"], "n": it.get("name", ""), "st": it.get("address_name", "")}
+        p.update(dgis_details(it))
         o = place_out(p, lat, lon, ci)
         if num:
             r = number_rank(p["n"], ci, num, sub)
@@ -335,6 +338,173 @@ def search_2gis(q, lat, lon, limit):
         out.append(o)
     out.sort(key=lambda x: (x.pop("_r", 0), x["dist"]))
     return out[:limit]
+
+
+def dgis_details(it):
+    """Phone, website, opening hours and the kind of place, as far as 2GIS gives them
+    (its demo key gives hours and kinds, not phones or websites)."""
+    out = {}
+    for g in it.get("contact_groups") or []:
+        for c in g.get("contacts") or []:
+            if c.get("type") == "phone" and not out.get("ph"):
+                out["ph"] = c.get("text") or c.get("value") or ""
+            elif c.get("type") == "website" and not out.get("web"):
+                out["web"] = c.get("url") or c.get("value") or ""
+    kinds = [r.get("name", "") for r in it.get("rubrics") or [] if r.get("kind") == "primary"]
+    if kinds:
+        out["kind"] = kinds[0]
+    if it.get("schedule"):
+        out["hours_kk"], out["hours_ru"] = fmt_schedule(it["schedule"])
+    return out
+
+
+_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+_DAY_KK = ["дүйсенбі", "сейсенбі", "сәрсенбі", "бейсенбі", "жұма", "сенбі", "жексенбі"]
+_DAY_RU = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"]
+
+
+def fmt_schedule(sched):
+    """2GIS hours as «дүйсенбі–жұма 08:00–20:00; сенбі 09:00–13:00» (Kazakh, Russian)."""
+    if sched.get("is_24x7"):
+        return "Тәулік бойы", "Круглосуточно"
+    def day(d):
+        w = (sched.get(d) or {}).get("working_hours") or []
+        if not w:
+            return None
+        if len(w) == 1 and w[0].get("from") == "00:00" and w[0].get("to") in ("24:00", "00:00"):
+            return "24"
+        return f"{w[0]['from']}–{w[-1]['to']}"  # a lunch break does not change when it opens and closes
+    runs = []  # (first day, last day, hours)
+    for i, d in enumerate(_DAYS):
+        h = day(d)
+        if h and runs and runs[-1][2] == h and runs[-1][1] == i - 1:
+            runs[-1][1] = i
+        elif h:
+            runs.append([i, i, h])
+    if len(runs) == 1 and runs[0][:2] == [0, 6] and runs[0][2] == "24":
+        return "Тәулік бойы", "Круглосуточно"
+    def say(names, run):
+        a, b, h = run
+        days = names[a] if a == b else f"{names[a]}–{names[b]}"
+        return f"{days} {'тәулік бойы' if h == '24' and names is _DAY_KK else 'круглосуточно' if h == '24' else h}"
+    return "; ".join(say(_DAY_KK, r) for r in runs), "; ".join(say(_DAY_RU, r) for r in runs)
+
+
+_OSM_KK = {"Mo": "дс", "Tu": "сс", "We": "ср", "Th": "бс", "Fr": "жм", "Sa": "сб", "Su": "жс"}
+_OSM_RU = {"Mo": "пн", "Tu": "вт", "We": "ср", "Th": "чт", "Fr": "пт", "Sa": "сб", "Su": "вс"}
+
+
+def fmt_osm_hours(oh):
+    """OpenStreetMap's «Mo-Fr 08:00-20:00» in plain words."""
+    if not oh:
+        return "", ""
+    if oh.strip() == "24/7":
+        return "Тәулік бойы", "Круглосуточно"
+    kk, ru = oh, oh
+    for k, v in _OSM_KK.items():
+        kk = kk.replace(k, v)
+    for k, v in _OSM_RU.items():
+        ru = ru.replace(k, v)
+    return kk.replace("-", "–"), ru.replace("-", "–")
+
+
+# Places big enough for a card: hospitals, clinics, police, shelters, ЦОН, mosques, schools, post,
+# markets, fire stations, stations, parks; malls and sights by name. Not shops, cafés or pharmacies.
+BIG_CATS = {0, 1, 3, 4, 5, 8, 9, 13, 16, 17, 18, 19}
+BIG_TAGS = ("shop=mall", "shop=department_store", "amenity=university", "amenity=college", "amenity=theatre",
+            "amenity=cinema", "amenity=arts_centre", "amenity=courthouse", "tourism=museum", "tourism=attraction",
+            "tourism=zoo", "historic=", "leisure=stadium", "leisure=sports_centre", "leisure=water_park",
+            "building=university", "building=hospital", "building=public", "building=government", "building=train_station")
+SMALL_KINDS = re.compile(r"аптек|магазин|продукт|кафе|ресторан|фастфуд|банкомат|кофе|бар\b|салон|парикмах|автомойк|азс|шиномонтаж", re.I)
+
+
+SMALL_AMENITY = ("cafe", "restaurant", "fast_food", "bar", "pub", "pharmacy", "atm", "bank", "toilets", "fuel",
+                 "car_wash", "charging_station", "parking", "vending_machine", "bureau_de_change", "dentist", "doctors")
+
+
+def big_tag(tag):
+    return any(tag == t or (t.endswith("=") and tag.startswith(t)) for t in BIG_TAGS)
+
+
+def is_big(p, ci):
+    """A place worth a card. Asked by kind («№2 емхана»): that kind must be a big one. Asked by name
+    («Көктөбе», «Мега»): anything but a shop, a café, a pharmacy, a bus stop and the like."""
+    if ci is not None:
+        return ci in BIG_CATS
+    if p.get("kind_ru"):  # 2GIS
+        return not SMALL_KINDS.search(p["kind_ru"])
+    tag = p.get("tag", "")
+    if big_tag(tag):
+        return True
+    k, _, v = tag.partition("=")
+    if k in ("shop", "public_transport", "highway", "craft") or (k == "amenity" and v in SMALL_AMENITY):
+        return False
+    return True
+
+
+# How a card names the kind of place, when it is not one of the CATS kinds
+TAG_KIND = [("shop=mall", "Сауда орталығы", "Торговый центр"), ("shop=department_store", "Сауда орталығы", "Торговый центр"),
+            ("amenity=university", "Университет", "Университет"), ("amenity=college", "Колледж", "Колледж"),
+            ("amenity=theatre", "Театр", "Театр"), ("amenity=cinema", "Кинотеатр", "Кинотеатр"),
+            ("tourism=museum", "Мұражай", "Музей"), ("tourism=zoo", "Хайуанаттар бағы", "Зоопарк"),
+            ("tourism=attraction", "Көрікті жер", "Достопримечательность"), ("historic=", "Тарихи орын", "Историческое место"),
+            ("leisure=stadium", "Стадион", "Стадион"), ("leisure=sports_centre", "Спорт орталығы", "Спортивный центр")]
+
+
+def kind_of(p, ci):
+    tag = p.get("tag", "")
+    for t, kk, ru in TAG_KIND:
+        if tag == t or (t.endswith("=") and tag.startswith(t)):
+            return kk, ru
+    if ci is not None or category_of_place({"c": tag}) is not None:
+        return p.get("cat_kk", ""), p.get("cat_ru", "")
+    return "", p.get("kind_ru", "")
+
+
+def place_card(query, at=None):
+    """Facts about the one big place a question is about (a clinic, a hospital, ЦОН, a mall, a sight),
+    from the map data, never from the AI: name, kind, address, phone, hours, website, where it is.
+    None for shops and cafés, for «a hospital» with no location to say which, and when nothing is found."""
+    query = (query or "").strip()
+    if not query:
+        return None
+    ci = category_of(query)
+    if ci is not None and ci not in BIG_CATS:
+        return None
+    num = place_number(query, ci)
+    named = city_in_text(query)
+    if at:
+        lat, lon = at
+        if named and city_at(lat, lon) != named:  # asked about another city: look there
+            lat, lon = CITIES[named]["center"]
+    else:
+        if ci is not None and not num:
+            return None  # «the nearest hospital» needs to know where the person is
+        lat, lon = CITIES[named or "shymkent"]["center"]
+    lm = landmark(query) if ci is None else None  # a known sight: look it up by its full name first
+    places, source, missing = find_places_or_near(lm["name"], lat, lon, 5) if lm else ([], "", None)
+    if lm and not places:
+        return None  # a guess by a word of its name could be another place («Мега» → a hotel «Megapolis»)
+    if not places:
+        places, source, missing = find_places_or_near(query, lat, lon, 1 if num else 5)
+    if not places or missing:
+        return None
+    # by name: the first that is a place of its own, not a bus stop named after it
+    p = next((x for x in places if not x.get("tag", "").startswith(("public_transport", "highway"))), None)
+    if not p or not is_big(p, ci) or p["dist"] > 40000:
+        return None
+    city = city_at(p["lat"], p["lon"])
+    hk, hr = (p.get("hours_kk"), p.get("hours_ru")) if p.get("hours_kk") else fmt_osm_hours(p.get("hours", ""))
+    kind_kk, kind_ru = kind_of(p, ci)
+    return {
+        "name": p["name"] or p["name_ru"], "name_ru": p["name_ru"] or p["name"],
+        "kind_kk": kind_kk, "kind_ru": kind_ru,
+        "city_kk": CITIES[city]["kk"], "city_ru": CITIES[city]["ru"],
+        "address": p.get("address", ""), "phone": (p.get("phone") or "").split(";")[0].strip(),
+        "hours_kk": hk, "hours_ru": hr, "web": p.get("web", ""),
+        "lat": p["lat"], "lon": p["lon"], "levels": p.get("levels", ""),
+        "dist": p["dist"] if at else None, "source": source,
+    }
 
 
 def find_places(q, lat, lon, limit=5):

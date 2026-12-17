@@ -374,7 +374,9 @@ def usage_report():
 
 def live_prompt():
     """The usual instructions, without the written [ЖОЛ: ...] mark: in a live conversation it would be read aloud."""
-    lines = [l for l in load_prompt().splitlines() if "ЖОЛ" not in l]
+    # without the written marks ([ЖОЛ: ...], [СҰРАҚ: ...]) and the place-card part: there is no card in a call
+    text = re.sub(r"\nОрын туралы карточка:.*?(?=\n\n)", "", load_prompt(), flags=re.S)
+    lines = [l for l in text.splitlines() if "ЖОЛ" not in l and "СҰРАҚ" not in l]
     return "\n".join(lines) + (
         "\n\nСен адаммен дауыспен, тікелей сөйлесіп тұрсың. Қысқа, түсінікті сөйлемдермен жауап бер, тізімсіз. "
         "Адам қай тілде сөйлесе, сол тілде жауап бер (қазақша немесе орысша). "
@@ -639,6 +641,27 @@ def nav_reply(text, voice=False):
 # A photo taken while walking in voice mode carries where the person is on the route (see nav.js askAboutRoute)
 ON_ROUTE = "[Жолдамын:"
 
+# The AI's follow-up question, shown after the place card: «Көз дәрігері туралы білгіңіз келе ме?»
+AFTER_MARK = re.compile(r"\[(?:СҰРАҚ|ВОПРОС|ASK)\s*:\s*([^\]]{2,300})\]", re.I)
+
+# Where each person last was (the phone sends it with a message when it already knows it), so a place
+# card is about their city and «the nearest hospital» can be found. Kept in memory only, for 2 hours.
+LAST_AT = {}
+
+
+def remember_at(req_id, at):
+    try:
+        lat, lon = float(at[0]), float(at[1])
+    except (TypeError, ValueError, IndexError, KeyError):
+        return
+    if 40 < lat < 56 and 46 < lon < 88:  # Kazakhstan
+        LAST_AT[req_id] = (lat, lon, time.time())
+
+
+def last_at(req_id):
+    v = LAST_AT.get(req_id)
+    return (v[0], v[1]) if v and time.time() - v[2] < 7200 else None
+
 
 AI_STATE = {}  # req_id -> "running" | "again"
 AI_LOCK = threading.Lock()
@@ -679,6 +702,10 @@ def ai_reply(req_id):
         if not turns:
             return
         system = load_prompt()
+        at = last_at(req_id)
+        if at:
+            city = nav.CITIES[nav.city_at(*at)]["kk"]
+            system += f"\n\nАдам қазір {city} қаласында (телефонының орны бойынша). Қала айтылмаса, сол қаланы айт."
         if r["voice_mode"]:
             system += ("\n\nБұл адам дауыстық режимді қолданады (көзі нашар көруі мүмкін). "
                        "Жауапты дауыстап оқуға ыңғайлы етіп жаз: қысқа сөйлемдер, тізімсіз, эмодзисіз. "
@@ -756,6 +783,9 @@ def ai_reply(req_id):
                 text = NAV_MARK.sub("", text).strip()
         photos = None
         if text:
+            am = AFTER_MARK.search(text)
+            after = am.group(1).strip() if am else ""
+            text = AFTER_MARK.sub("", text).strip()
             pm = PHOTO_MARK.search(text)
             said = client_text or " ".join(notes)
             pq = pm.group(1).strip() if pm else ""
@@ -788,8 +818,30 @@ def ai_reply(req_id):
                 name = nav.landmark_name(said if nav.landmark(said) else pq) if items else street["title"]
                 text = f"{name}. " + {"kk": "Сол жаққа жол көрсетейін бе?", "ru": "Показать туда дорогу?",
                                       "en": "Shall I show you the way there?"}[lang_of(said) or "kk"]
-            if items or street:
-                photos = json.dumps({"items": items, "street": street}, ensure_ascii=False)
+            # the place card: facts about the one big place asked about, from the map data
+            card = None
+            if ON_ROUTE not in said and not (items and items[0].get("name")):
+                for q in dict.fromkeys(x for x in (pq, nav_q, said) if x):
+                    try:
+                        card = nav.place_card(q, last_at(req_id))
+                    except Exception as e:
+                        print(f"[ai] place card failed for request {req_id}: {e}", flush=True)
+                    if card:
+                        break
+            if card and not items:
+                # the picture must be of this very place: a street view or satellite picture found by the
+                # words alone may be of the same-numbered clinic in another city
+                at_ = (street or {}).get("at")
+                aerial = "&t=k&" in (street or {}).get("url", "")
+                if not street or aerial or (at_ and nav.dist_m(at_[0], at_[1], card["lat"], card["lon"]) > 300):
+                    street = {"title": ", ".join(x for x in (card["name_ru"], card["address"]) if x),
+                              "url": f"https://www.google.com/maps?q={card['lat']:.6f},{card['lon']:.6f}&t=k&z=18&hl=ru&output=embed"}
+            if card and after:
+                card["after"] = after[:300]
+            elif after:
+                text = f"{text} {after}".strip()
+            if items or street or card:
+                photos = json.dumps({"items": items, "street": street, "place": card}, ensure_ascii=False)
             elif PHOTO_ASK.search(said) and ON_ROUTE not in said:
                 # nothing to show: drop the AI's «here are the pictures» and say so plainly
                 kept = [x for x in re.split(r"(?<=[.!?])\s+", text) if not PHOTO_ASK.search(x)]
@@ -1158,6 +1210,7 @@ class Handler(BaseHTTPRequestHandler):
                     (cid, now, now, 1 if b.get("voice_mode") else 0),
                 )
                 req_id = cur.lastrowid
+            remember_at(req_id, b.get("at"))
             msg_id = self.add_client_message(req_id, msg)
             return self.send_json({"id": req_id, "message_id": msg_id})
 
@@ -1173,6 +1226,7 @@ class Handler(BaseHTTPRequestHandler):
                 if b.get("voice_mode") is not None:
                     with db() as c:
                         c.execute("UPDATE requests SET voice_mode=? WHERE id=?", (1 if b["voice_mode"] else 0, req_id))
+                remember_at(req_id, b.get("at"))
                 msg_id = self.add_client_message(req_id, prepare_message(b))
                 return self.send_json({"ok": True, "message_id": msg_id})
             if not m.group(2) and method == "GET":
