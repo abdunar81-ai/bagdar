@@ -20,7 +20,9 @@ const T = {
     after: 'кейін', start: 'Бастау', then: 'Содан кейін', left: 'қалды', arriveIn: 'Межеге жетесіз',
     arrived: 'Сіз келдіңіз!', look: 'Нені іздеу керек', call: 'Қоңырау шалу', back: 'Чатқа оралу',
     another: 'Басқа орын іздеу', prev: 'Алдыңғы қадам', nextStep: 'Келесі қадам', close: 'Жабу',
-    approx: 'Орныңыз шамамен: {c} орталығы', open24: 'Тәулік бойы', here: 'Сіз осындасыз',
+    approx: 'Орныңыз шамамен: {c} орталығы', startNow: 'Жолды бастаймын.',
+    ask: 'Суретке түсіріп, жолды сұрау', askSent: 'Сурет жіберілді. Жауабын күтіңіз.', noCam: 'Камера қосылмаған.',
+    repeat: 'Қайталау', ahead: 'Алда', open24: 'Тәулік бойы', here: 'Сіз осындасыз',
   },
   ru: {
     locating: 'Определяю, где вы находитесь…',
@@ -34,7 +36,9 @@ const T = {
     after: 'через', start: 'Начало', then: 'Затем', left: 'осталось', arriveIn: 'Вы на месте через',
     arrived: 'Вы пришли!', look: 'Что искать', call: 'Позвонить', back: 'Вернуться в чат',
     another: 'Искать другое место', prev: 'Предыдущий шаг', nextStep: 'Следующий шаг', close: 'Закрыть',
-    approx: 'Примерно: центр {c}', open24: 'Круглосуточно', here: 'Вы здесь',
+    approx: 'Примерно: центр {c}', startNow: 'Начинаю маршрут.',
+    ask: 'Сфотографировать и спросить дорогу', askSent: 'Фото отправлено. Дождитесь ответа.', noCam: 'Камера не включена.',
+    repeat: 'Повторить', ahead: 'Впереди', open24: 'Круглосуточно', here: 'Вы здесь',
   },
 };
 const CAT_ICON = [
@@ -76,7 +80,9 @@ function arrowFor(mod) {
   if (mod === 'uturn') return 'uturn';
   return 'straight';
 }
-function say(text) { if (typeof S !== 'undefined' && S.voice && typeof speak === 'function') speak(text); }
+// Voice mode (the person may not see the screen): everything is read aloud and nothing waits for a tap.
+const voiceOn = () => typeof S !== 'undefined' && S.voice && typeof speak === 'function';
+function say(text, onend) { if (voiceOn()) speak(text, true, onend); }
 
 /* ------------------------------------------------------------ map (Leaflet, loaded only when needed) */
 let leafletLoading;
@@ -210,6 +216,12 @@ function progress() {
   const nxt = steps[N.k + 1];
   if (nxt && distM(N.here, [nxt.lat, nxt.lon]) < 15) { N.k += 1; }
   renderStep();
+  // voice mode: say the turn again about 30 m before it, once per step
+  const near = steps[N.k + 1];
+  if (voiceOn() && near && N.warnedK !== N.k && N.lastSpokenK === N.k && distM(N.here, [near.lat, near.lon]) < 30) {
+    N.warnedK = N.k;
+    say(stepWords());
+  }
 }
 
 /* ------------------------------------------------------------ screens */
@@ -270,7 +282,11 @@ function renderPlace() {
   const o = document.getElementById('n-other');
   if (o) o.onclick = () => { N.idx = (N.idx + 1) % N.places.length; renderPlace(); };
   drawPlace();
-  say(`${gone && N.idx === 0 ? gone + ' ' : ''}${placeName(p)}. ${fmtDist(p.dist)}, ${t('walk')} ${walkMin} ${t('min')}.`);
+  const intro = `${gone && N.idx === 0 ? gone + ' ' : ''}${placeName(p)}. ${fmtDist(p.dist)}, ${t('walk')} ${walkMin} ${t('min')}.`;
+  if (voiceOn()) {
+    const at = N.idx;
+    say(`${intro} ${t('startNow')}`, () => { if (N.state === 'place' && N.idx === at && !navEl().hidden) startRoute(); });
+  }
 }
 function remaining() {
   const steps = N.route.steps;
@@ -310,6 +326,9 @@ function renderStep() {
       </div>
       <div class="n-instr" aria-live="polite">${esc(text)}</div>
       ${lm ? `<div class="n-lm"><svg class="i"><use href="/icons.svg#landmark"/></svg><span>${esc(lm)}</span></div>` : ''}
+      ${voiceOn() ? `<div class="n-voiceacts">
+        <button class="n-btn red" id="n-ask"><svg class="i"><use href="/icons.svg#camera"/></svg>${t('ask')}</button>
+        <button class="n-btn" id="n-repeat">${t('repeat')}</button></div>` : ''}
     </div>
     <div class="n-nextcard">
       <svg class="i" aria-hidden="true"><use href="/icons.svg#${after ? arrowFor(after.mod) : 'pin'}"/></svg>
@@ -321,6 +340,10 @@ function renderStep() {
       <span>${k + 1} / ${steps.length}</span>
       <button class="round small" id="n-nextstep" aria-label="${t('nextStep')}"><svg class="i"><use href="/icons.svg#next"/></svg></button>
     </div>`;
+  const ask = document.getElementById('n-ask');
+  if (ask) ask.onclick = askAboutRoute;
+  const rpt = document.getElementById('n-repeat');
+  if (rpt) rpt.onclick = () => say(stepWords());
   document.getElementById('n-prev').onclick = () => { if (N.k > 0) { N.k -= 1; renderStep(); } };
   document.getElementById('n-nextstep').onclick = () => {
     if (N.k + 1 >= steps.length) return renderDone();
@@ -336,8 +359,34 @@ function renderStep() {
   }
   if (N.lastSpokenK !== k) {
     N.lastSpokenK = k;
-    say(`${fmtDist(shown)} ${t('after')} ${text}. ${lm}`);
+    say(stepWords());
   }
+}
+// The current step in words: «70 м кейін Келесі қиылыста оңға бұрылыңыз. Белгі: ...»
+function stepWords() {
+  const steps = N.route.steps;
+  const k = Math.min(N.k, steps.length - 1);
+  const nxt = steps[k + 1];
+  const target = nxt ? [nxt.lat, nxt.lon] : [N.places[N.idx].lat, N.places[N.idx].lon];
+  const d = N.approx || !N.watch ? steps[k].dist : distM(N.here, target);
+  return `${fmtDist(d)} ${t('after')} ${nxt ? nxt[N.lang] : t('arriveIn')}. ${nxt ? nxt['lm_' + N.lang] : ''}`.trim();
+}
+/* A photo of what is ahead, sent to the AI with where the person is on the route, so it can say
+   where to turn and how far, matched with what the camera sees. The answer is read aloud (app.js). */
+function askAboutRoute() {
+  const photo = typeof capturePhoto === 'function' ? capturePhoto() : null;
+  if (!photo) { say(t('noCam')); if (typeof startCamera === 'function') startCamera(); return; }
+  const steps = N.route.steps;
+  const k = Math.min(N.k, steps.length - 1);
+  const after = steps[k + 2];
+  const p = N.places[N.idx];
+  const ru = N.lang === 'ru';
+  const where = `[Жолдамын: ${ru ? 'иду к' : 'бара жатқан жерім:'} «${placeName(p)}», ${ru ? 'осталось' : 'қалғаны'} ${fmtDist(remaining())}. `
+    + `${ru ? 'Сейчас' : 'Қазір'}: ${stepWords()}${after ? `. ${t('then')}: ${after[N.lang]}` : ''}.`
+    + `${N.approx ? (ru ? ' Место определено примерно.' : ' Орным шамамен анықталған.') : ''}]`;
+  const q = ru ? 'Посмотри на фото: куда мне идти, где повернуть и сколько метров?' : 'Суретке қара: қалай жүрейін, қай жерден бұрылам, неше метр қалды?';
+  send({ photo, text: `${q}\n${where}` });
+  say(t('askSent'));
 }
 function renderDone() {
   stopWatch();
@@ -376,3 +425,4 @@ document.querySelectorAll('#nav-lang button').forEach((b) => {
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !navEl().hidden) closeNav(); });
 window.openNav = openNav;
+window.navIsOpen = () => !navEl().hidden;

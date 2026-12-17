@@ -378,8 +378,19 @@ def live_prompt():
     return "\n".join(lines) + (
         "\n\nСен адаммен дауыспен, тікелей сөйлесіп тұрсың. Қысқа, түсінікті сөйлемдермен жауап бер, тізімсіз. "
         "Адам қай тілде сөйлесе, сол тілде жауап бер (қазақша немесе орысша). "
-        "Жол керек болса, ең жақын орынның түрін атап, сөйлесу біткен соң чатта «Жол көрсету» батырмасы шығатынын айт."
+        "Адам бір жерге баруды, жолды немесе ең жақын орынды сұраса, show_way құралын шақыр (place: не іздеу керек, "
+        "нөмірі айтылса нөмірімен, мысалы «№2 емхана» немесе «дәріхана»). Сонда сөйлесу аяқталып, жол өзі ашылады да, "
+        "қадамма-қадам дауыстап айтылады. Батырма туралы айтпа: адам экранды көрмеуі мүмкін. "
+        "Құралды шақырмас бұрын бір қысқа сөйлеммен «Қазір жолды бастаймын» де."
     )
+
+
+LIVE_TOOLS = [{"functionDeclarations": [{
+    "name": "show_way",
+    "description": "Open walking directions to the nearest place of this kind (or the named place) and read them aloud step by step.",
+    "parameters": {"type": "OBJECT", "properties": {"place": {"type": "STRING", "description": "What to look for, e.g. «дәріхана», «№2 емхана», «Мега»."}},
+                   "required": ["place"]},
+}]}]
 
 
 def live_allowed(cid):
@@ -410,6 +421,7 @@ def live_token():
                 "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": LIVE_VOICE}}},
             },
             "systemInstruction": {"parts": [{"text": live_prompt()}]},
+            "tools": LIVE_TOOLS,
             "inputAudioTranscription": {},
             "outputAudioTranscription": {},
             "contextWindowCompression": {"slidingWindow": {}},
@@ -614,10 +626,18 @@ def is_russian(text):
     return bool(re.search(r"[а-я]", t)) and not re.search(r"[әғқңөұүһі]", t)
 
 
-def nav_reply(text):
+def nav_reply(text, voice=False):
+    if voice:  # voice mode: the way opens by itself and is read aloud, there is nothing to press
+        if is_russian(text):
+            return "Хорошо, сейчас найду ближайшее место и поведу вас шаг за шагом, голосом."
+        return "Жақсы, қазір ең жақын орынды тауып, жолды қадамма-қадам дауыстап айтамын."
     if is_russian(text):
         return "Хорошо, покажу дорогу. Нажмите кнопку ниже: найду ближайшее место и проведу шаг за шагом."
     return "Жақсы, жол көрсетемін. Төмендегі батырманы басыңыз: ең жақын орынды тауып, қадамма-қадам апарамын."
+
+
+# A photo taken while walking in voice mode carries where the person is on the route (see nav.js askAboutRoute)
+ON_ROUTE = "[Жолдамын:"
 
 
 AI_STATE = {}  # req_id -> "running" | "again"
@@ -662,7 +682,14 @@ def ai_reply(req_id):
         if r["voice_mode"]:
             system += ("\n\nБұл адам дауыстық режимді қолданады (көзі нашар көруі мүмкін). "
                        "Жауапты дауыстап оқуға ыңғайлы етіп жаз: қысқа сөйлемдер, тізімсіз, эмодзисіз. "
-                       "Сурет жіберсе, ондағы маңызды нәрсені анық сипатта.")
+                       "Сурет жіберсе, ондағы маңызды нәрсені анық сипатта.\n"
+                       "Бұл режимде жол батырмасыз, өзі ашылады да, дауыстап айтылады. Сондықтан «батырманы басыңыз» деп ЕШҚАШАН айтпа, "
+                       "оның орнына «Қазір жолды бастаймын» де ([ЖОЛ: ...] белгісі бұрынғыдай керек).\n"
+                       "Хабарламада «[Жолдамын: ...]» болса, адам қазір сол жолмен жаяу келе жатыр, ал сурет оның алдындағы көрініс. "
+                       "Суретке қарап, жолды нақты түсіндір: алда не көрінеді, қай жаққа және неше метрден кейін бұрылу керек, "
+                       "қандай белгіге (дүкен, банк, ғимарат) қарау керек, алда қауіп бар ма (көлік жолы, баспалдақ, шұңқыр, бағдаршам). "
+                       "Метр мен бағытты тек «[Жолдамын: ...]» ішіндегі мәліметтен ал, өзің ойдан шығарма. Суретте белгі көрінбесе, соны айт. "
+                       "2–3 қысқа сөйлем. Бұл жағдайда [ЖОЛ: ...] және [ФОТО: ...] жазба.")
         with db() as c:
             unnoted = c.execute(
                 "SELECT id FROM messages WHERE req=? AND who='client' AND (photo IS NOT NULL OR voice IS NOT NULL) "
@@ -735,17 +762,18 @@ def ai_reply(req_id):
             text = PHOTO_MARK.sub("", text).strip()
             items, street = [], None
             try:  # what the person said first: the AI sometimes drops the number
-                if "шымкент қаласы" not in said.lower():
-                    items = nav.landmark_photos(said)
-                items = items or nav.sights(said) or nav.landmark_photos(pq) or nav.sights(pq)
-                if not items:
-                    street = nav.street_view(said) or nav.street_view(pq)
-                if not items and not street and pq:
-                    items = nav.place_photos(pq)
-                if not items and not street and PHOTO_ASK.search(said + " " + pq * bool(pm)):
-                    above = nav.aerial_view(said) if nav.place_number(said, nav.category_of(said)) else None
-                    above = above or (nav.aerial_view(pq) if pq else None)
-                    street = above
+                if ON_ROUTE not in said:  # a photo of the road while walking: no place pictures
+                    if "шымкент қаласы" not in said.lower():
+                        items = nav.landmark_photos(said)
+                    items = items or nav.sights(said) or nav.landmark_photos(pq) or nav.sights(pq)
+                    if not items:
+                        street = nav.street_view(said) or nav.street_view(pq)
+                    if not items and not street and pq:
+                        items = nav.place_photos(pq)
+                    if not items and not street and PHOTO_ASK.search(said + " " + pq * bool(pm)):
+                        above = nav.aerial_view(said) if nav.place_number(said, nav.category_of(said)) else None
+                        above = above or (nav.aerial_view(pq) if pq else None)
+                        street = above
             except Exception as e:
                 print(f"[ai] place photos failed for request {req_id}: {e}", flush=True)
             if items and items[0].get("name"):  # the tour of sights: name exactly what is shown
@@ -762,7 +790,7 @@ def ai_reply(req_id):
                                       "en": "Shall I show you the way there?"}[lang_of(said) or "kk"]
             if items or street:
                 photos = json.dumps({"items": items, "street": street}, ensure_ascii=False)
-            elif PHOTO_ASK.search(said):
+            elif PHOTO_ASK.search(said) and ON_ROUTE not in said:
                 # nothing to show: drop the AI's «here are the pictures» and say so plainly
                 kept = [x for x in re.split(r"(?<=[.!?])\s+", text) if not PHOTO_ASK.search(x)]
                 sorry = ("Unfortunately, there is no picture of this place yet." if re.search("[a-z]{3}", said, re.I) and not re.search("[а-яәғқңөұүһі]", said, re.I)
@@ -777,8 +805,12 @@ def ai_reply(req_id):
         tour = bool(photos) and '"name"' in photos
         if not nav_q and not tour:
             nav_q = nav.nav_intent(client_text)
+        if ON_ROUTE in client_text:
+            nav_q = None  # already on the way: the photo is about this route
+        if r["voice_mode"] and text and re.search(r"батырма|кнопк|button", text, re.I):
+            text = " ".join(x for x in re.split(r"(?<=[.!?])\s+", text) if not re.search(r"батырма|кнопк|button", x, re.I))
         if not text:
-            text = nav_reply(client_text) if nav_q else fallback_reply(last_kind)
+            text = nav_reply(client_text, bool(r["voice_mode"])) if nav_q else fallback_reply(last_kind)
         now = time.time()
         with db() as c:
             cur = c.execute("SELECT ai_enabled, status FROM requests WHERE id=?", (req_id,)).fetchone()
@@ -1092,6 +1124,10 @@ class Handler(BaseHTTPRequestHandler):
                     if who not in ("client", "ai") or not text:
                         continue
                     nav_q = nav.nav_intent(last_client) if who == "ai" and last_client else None
+                    m = NAV_MARK.search(text) if who == "ai" else None
+                    if m:  # the AI opened the way (show_way): keep it as the chat's «Жол көрсету» button
+                        nav_q = m.group(1).strip()
+                        text = NAV_MARK.sub("", text).strip() or nav_reply(nav_q, True)
                     if who == "client":
                         last_client = text
                     c.execute(

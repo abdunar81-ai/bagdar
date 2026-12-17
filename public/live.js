@@ -67,6 +67,7 @@ const Live = {
       return;
     }
     if (m.usageMetadata) this.usage(m.usageMetadata);
+    if (m.toolCall) return this.onTool(m.toolCall);
     if (m.goAway) setTimeout(() => this.on && this.stop('Сөйлесу уақыты бітті.'), 2000);
     const sc = m.serverContent;
     if (!sc) return;
@@ -80,6 +81,34 @@ const Live = {
       if (part.inlineData && part.inlineData.data) this.play(part.inlineData.data);
     }
     if (sc.turnComplete) { this.split = true; }
+  },
+
+  /* show_way: the AI asked to walk the person somewhere. It says «I'm starting the way» first; when that
+     has been heard, the conversation ends and the directions open and are read aloud (nav.js). */
+  onTool(tc) {
+    const calls = tc.functionCalls || [];
+    const way = calls.find((c) => c.name === 'show_way');
+    try {
+      this.ws.send(JSON.stringify({ toolResponse: { functionResponses: calls.map((c) => ({
+        id: c.id, name: c.name, response: { result: c.name === 'show_way' ? 'opening the way now' : 'unknown tool' },
+      })) } }));
+    } catch { /* closed */ }
+    if (!way) return;
+    const place = String((way.args && way.args.place) || '').trim().slice(0, 200);
+    if (!place) return;
+    this.add('ai', ` [ЖОЛ: ${place}]`);
+    this.goTo = place;
+    clearTimeout(this.goTimer);
+    this.goTimer = setTimeout(() => this.openWay(), 6000); // in case its last words never end
+    if (!this.sources.length) setTimeout(() => this.openWay(), 1500);
+  },
+  async openWay() {
+    const place = this.goTo;
+    if (!place) return;
+    this.goTo = null;
+    clearTimeout(this.goTimer);
+    await this.stop();
+    if (window.openNav && !(window.navIsOpen && window.navIsOpen())) window.openNav(place);
   },
 
   // Words come in pieces; pieces from the same side join into one line.
@@ -130,7 +159,10 @@ const Live = {
     this.sources.push(s);
     s.onended = () => {
       this.sources = this.sources.filter((x) => x !== s);
-      if (!this.sources.length && this.on) { this.phase = 'listening'; liveUi(); }
+      if (!this.sources.length && this.on) {
+        if (this.goTo) return setTimeout(() => this.openWay(), 400);
+        this.phase = 'listening'; liveUi();
+      }
     };
     if (this.phase !== 'speaking') { this.phase = 'speaking'; liveUi(); }
   },
@@ -167,6 +199,7 @@ const Live = {
     if (!this.on) return;
     this.on = false;
     clearTimeout(this.limit);
+    clearTimeout(this.goTimer);
     clearInterval(this.meter);
     this.estimate();
     const ws = this.ws;
@@ -180,6 +213,7 @@ const Live = {
     this.phase = '';
     liveUi();
     beep(440, 80);
+    this.endedAt = Date.now();
     const lines = this.lines.filter((l) => l.text.trim());
     this.lines = [];
     if (this.req && lines.length) {

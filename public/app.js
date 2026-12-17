@@ -161,19 +161,21 @@ function showCamOff(text) {
    one at its first stream's size and the picture shrank after a flip. */
 const camConstraints = () => ({ facingMode: S.facing, width: { ideal: 1920 }, resizeMode: 'none' });
 function showStream(stream) {
-  const old = $('#video');
-  const v = old.cloneNode(false);
-  old.replaceWith(v);
-  v.srcObject = stream;
-  v.classList.toggle('mirror', S.facing === 'user'); // the front camera reads like a mirror
-  v.play().catch(() => {});
+  for (const id of ['#video-bg', '#video']) { // the picture, and its blurred copy that fills the bands around it
+    const old = $(id);
+    if (!old) continue;
+    const v = old.cloneNode(false);
+    old.replaceWith(v);
+    v.srcObject = stream;
+    v.classList.toggle('mirror', S.facing === 'user'); // the front camera reads like a mirror
+    v.play().catch(() => {});
+  }
   $('#cam-off').hidden = true;
 }
 function stopCamera() {
   if (S.stream) S.stream.getTracks().forEach((t) => t.stop());
   S.stream = null;
-  const v = $('#video');
-  if (v) v.srcObject = null;
+  for (const id of ['#video', '#video-bg']) { const v = $(id); if (v) v.srcObject = null; }
 }
 async function startCamera() {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -627,6 +629,7 @@ async function poll() {
     const d = await api('GET', `/api/requests/${S.reqId}?after=${S.lastId}`);
     S.aiEnabled = !!d.request.ai_enabled;
     let replied = null;
+    const opened = S.lastId === 0; // the first look at this request: what is already there is not new
     for (const m of d.messages) {
       S.lastId = Math.max(S.lastId, m.id);
       if (addBubble(m) && m.who !== 'client' && m.who !== 'call') replied = m;
@@ -635,9 +638,15 @@ async function poll() {
       S.waitingReply = false;
       beep(740, 110, 2);
       buzz(60);
-      if (S.voice) {
+      // a live conversation that just ended was already heard: its saved lines are not read again
+      if (S.voice && !(typeof Live !== 'undefined' && Date.now() - (Live.endedAt || 0) < 8000)) {
         setVoiceText(replied.text || '');
-        if (Talk.on) Talk.answered(replied.text || '');
+        // The way was asked for: no button to press here; it opens by itself after the answer and is read aloud.
+        const navQ = replied.nav && !opened && window.openNav && !(window.navIsOpen && window.navIsOpen()) ? replied.nav : null;
+        if (navQ) {
+          if (Talk.on) Talk.stop(false);
+          speak(replied.text || '', true, () => { if (S.voice && !window.navIsOpen()) window.openNav(navQ); });
+        } else if (Talk.on) Talk.answered(replied.text || '');
         else speak(replied.text || '');
       }
     }
