@@ -372,11 +372,11 @@ const Talk = {
   on: false,
   phase: '',
   timer: null,
-  async start() {
+  async start(intro) {
     if (this.on) return;
     this.on = true;
     talkUi();
-    speak('Қолсыз сөйлесу қосулы. Сөйлей беріңіз, тоқтаған кезде жіберемін. Жауапты оқығаннан кейін қайта тыңдаймын.', false, () => this.listen());
+    speak(intro || 'Қолсыз сөйлесу қосулы. Сөйлей беріңіз, тоқтаған кезде жіберемін. Жауапты оқығаннан кейін қайта тыңдаймын.', false, () => this.listen());
   },
   stop(say = true) {
     if (!this.on) return;
@@ -422,10 +422,19 @@ const Talk = {
     speak(text, true, () => { if (this.on) setTimeout(() => this.listen(), 250); });
   },
 };
+// The one «Сөйлесу» button stands for both ways of talking (live, or hands-free when live cannot start).
+function talkButtonUi() {
+  const b = $('#v-live');
+  if (!b) return;
+  const on = Talk.on || (typeof Live !== 'undefined' && Live.on);
+  b.setAttribute('aria-pressed', String(on));
+  $('#v-live-lbl').textContent = on ? 'Сөйлесуді аяқтау' : 'Сөйлесу';
+}
 function talkUi() {
   const b = $('#v-chat');
   b.setAttribute('aria-pressed', String(Talk.on));
   $('#v-chat-lbl').textContent = Talk.on ? 'Сөйлесуді тоқтату' : 'Қолсыз сөйлесу';
+  talkButtonUi();
   const talk = $('#v-talk');
   talk.classList.toggle('waiting', Talk.on && Talk.phase === 'waiting');
   talk.classList.toggle('speaking', Talk.on && Talk.phase === 'speaking');

@@ -384,6 +384,9 @@ def live_prompt():
         "нөмірі айтылса нөмірімен, мысалы «№2 емхана» немесе «дәріхана»). Сонда сөйлесу аяқталып, жол өзі ашылады да, "
         "қадамма-қадам дауыстап айтылады. Батырма туралы айтпа: адам экранды көрмеуі мүмкін. "
         "Құралды шақырмас бұрын бір қысқа сөйлеммен «Қазір жолды бастаймын» де. "
+        "Адам белгілі бір үлкен орын туралы сұраса (аурухана, емхана, ХҚКО, университет, сауда орталығы, саябақ, вокзал), "
+        "place_info құралын шақыр да, оның жауабындағы мәліметті қысқа айт: аты, мекенжайы, жұмыс уақыты, қашықтығы. "
+        "Құрал ештеңе таппаса, соны айт; мекенжай мен телефонды өзіңнен ойлап шығарма. Сосын жол көрсету керек пе деп сұра. "
         "Адам жедел қызметті шақыруды сұраса (жедел жәрдем, полиция, өрт, газ, 112) немесе өміріне қауіп болса, "
         "call_emergency құралын керек нөмірмен шақыр. Алдында бір сөйлеммен «Жүз үшке қоңырау батырмасын ашамын, қоңырауды телефоннан өзіңіз растайсыз» де. "
         "Сен өзің қоңырау шала алмайсың: «шақырдым», «көмек келеді» деп ЕШҚАШАН айтпа."
@@ -391,6 +394,12 @@ def live_prompt():
 
 
 LIVE_TOOLS = [{"functionDeclarations": [{
+    "name": "place_info",
+    "description": "Facts about one big place the person asks about (hospital, clinic, ЦОН, university, mall, park, station, sight): "
+                   "name, address, phone, opening hours, distance, from the map data. Use them; never invent an address or a phone.",
+    "parameters": {"type": "OBJECT", "properties": {"place": {"type": "STRING", "description": "The place's full name with the number and the city if said, e.g. «№2 емхана», «Шымкент Плаза»."}},
+                   "required": ["place"]},
+}, {
     "name": "call_emergency",
     "description": "The person asks to call an emergency service: open the phone's call to that number (they confirm it on the phone).",
     "parameters": {"type": "OBJECT", "properties": {"number": {"type": "STRING", "enum": ["112", "103", "102", "101", "104"],
@@ -663,6 +672,9 @@ def sos_wanted(text):
         return None
     return next((n for n, w in SOS_WHO if re.search(w, t)), None)
 
+
+# A place looked up in a live conversation (place_info), kept in its saved line: [ОРЫН: №2 емхана]
+PLACE_MARK = re.compile(r"\s*\[ОРЫН\s*:\s*([^\]]{2,200})\]", re.I)
 
 # The AI's follow-up question, shown after the place card: «Көз дәрігері туралы білгіңіз келе ме?»
 AFTER_MARK = re.compile(r"\[(?:СҰРАҚ|ВОПРОС|ASK)\s*:\s*([^\]]{2,300})\]", re.I)
@@ -1148,6 +1160,19 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"places": places, "source": source, "missing": missing,
                                    "asked": bool(nav.place_number(qq, nav.category_of(qq)) and not missing)})
 
+        if p == "/api/place" and method == "GET":
+            # The live conversation's place_info: the facts of one big place, from the map data
+            qq = ((q.get("q") or [""])[0] or "").strip()[:200]
+            lat, lon = coord(q.get("lat")), coord(q.get("lon"))
+            if not qq:
+                return self.err(400, "q required")
+            try:
+                card = nav.place_card(qq, (lat, lon) if lat is not None and lon is not None else None)
+            except Exception as e:
+                print(f"[live] place_info failed: {e}", flush=True)
+                card = None
+            return self.send_json({"place": card})
+
         if p == "/api/route" and method == "POST":
             b = self.body()
             a, dest = b.get("from") or [], b.get("place") or {}
@@ -1222,9 +1247,21 @@ class Handler(BaseHTTPRequestHandler):
                         continue
                     nav_q = nav.nav_intent(last_client) if who == "ai" and last_client else None
                     sm = SOS_MARK.search(text) if who == "ai" else None
-                    sos_photos = json.dumps({"sos": sm.group(1)}) if sm else None
+                    extra = {"sos": sm.group(1)} if sm else {}
                     if sm:
                         text = SOS_MARK.sub("", text).strip() or "Жедел қызметке қоңырау"
+                    pm_ = PLACE_MARK.search(text) if who == "ai" else None
+                    if pm_:  # the place looked up during the talk: its card in the chat afterwards
+                        text = PLACE_MARK.sub("", text).strip() or pm_.group(1)
+                        try:
+                            card = nav.place_card(pm_.group(1), last_at(req_id))
+                        except Exception:
+                            card = None
+                        if card:
+                            extra["place"] = card
+                            extra["street"] = {"title": ", ".join(x for x in (card["name_ru"], card["address"]) if x),
+                                               "url": f"https://www.google.com/maps?q={card['lat']:.6f},{card['lon']:.6f}&t=k&z=18&hl=ru&output=embed"}
+                    sos_photos = json.dumps(extra, ensure_ascii=False) if extra else None
                     m = NAV_MARK.search(text) if who == "ai" else None
                     if m:  # the AI opened the way (show_way): keep it as the chat's «Жол көрсету» button
                         nav_q = m.group(1).strip()

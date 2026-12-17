@@ -12,8 +12,7 @@ const Live = {
   async start() {
     if (this.on) return;
     if (!window.WebSocket || !navigator.mediaDevices || !window.AudioContext && !window.webkitAudioContext) {
-      speak('Бұл телефонда тікелей сөйлесу жұмыс істемейді.', false);
-      return;
+      return Talk.start('Бұл телефонда тікелей сөйлесу жұмыс істемейді. ' + FALLBACK_WORDS);
     }
     Talk.stop(false);
     if (typeof stopSpeech === 'function') stopSpeech(); else if (window.speechSynthesis) speechSynthesis.cancel();
@@ -34,11 +33,12 @@ const Live = {
       this.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
       r = await api('POST', '/api/live/start', { req: S.reqId, voice_mode: S.voice });
     } catch (e) {
-      const why = e && e.name === 'NotAllowedError' ? 'Микрофонға рұқсат жоқ.'
-        : e && e.status === 403 ? 'Тікелей сөйлесу қазір қолжетімсіз. Үлкен батырмамен хабарлама жіберіңіз.'
-        : e && e.status === 429 ? 'Тікелей сөйлесу тым жиі ашылды. Біраздан кейін қайталаңыз.'
-        : 'Қосыла алмадым. Интернетті тексеріңіз.';
-      return this.stop(why);
+      if (e && e.name === 'NotAllowedError') return this.stop('Микрофонға рұқсат жоқ.');
+      // Live is off (the AI cap), opened too often, or the internet is weak: go on hands-free instead
+      const why = e && e.status === 403 ? 'Тікелей сөйлесу қазір қолжетімсіз, хабарламаңызды адам тыңдайды.'
+        : e && e.status === 429 ? 'Тікелей сөйлесу тым жиі ашылды.'
+        : 'Тікелей байланыс болмады.';
+      return this.fallback(why);
     }
     if (!this.on) return;
     if (r.req && r.req !== S.reqId) { S.reqId = r.req; store.set('cc_req', String(r.req)); }
@@ -54,8 +54,18 @@ const Live = {
       try { m = JSON.parse(typeof e.data === 'string' ? e.data : await e.data.text()); } catch { return; }
       this.onServer(m);
     };
-    ws.onclose = (e) => { if (this.on && this.ws === ws) this.stop(e.code === 1000 ? '' : 'Байланыс үзілді.'); };
+    ws.onclose = (e) => {
+      if (!this.on || this.ws !== ws) return;
+      if (this.phase === 'connecting') return this.fallback('Тікелей байланыс болмады.'); // never started
+      this.stop(e.code === 1000 ? '' : 'Байланыс үзілді.');
+    };
     ws.onerror = () => {};
+  },
+
+  // Live could not start: the conversation goes on hands-free, said aloud, so the person is never left with nothing.
+  async fallback(why) {
+    await this.stop('');
+    Talk.start(`${why} ${FALLBACK_WORDS}`);
   },
 
   onServer(m) {
@@ -89,6 +99,8 @@ const Live = {
     const calls = tc.functionCalls || [];
     const way = calls.find((c) => c.name === 'show_way');
     const sos = calls.find((c) => c.name === 'call_emergency');
+    const info = calls.find((c) => c.name === 'place_info');
+    if (info) return this.placeInfo(info);
     try {
       this.ws.send(JSON.stringify({ toolResponse: { functionResponses: calls.map((c) => ({
         id: c.id, name: c.name, response: { result: c.name === 'show_way' ? 'opening the way now' : c.name === 'call_emergency' ? 'opening the call now; the person confirms it on the phone' : 'unknown tool' },
@@ -112,6 +124,27 @@ const Live = {
     this.goTimer = setTimeout(() => this.openWay(), 6000); // in case its last words never end
     if (!this.sources.length) setTimeout(() => this.openWay(), 1500);
   },
+  /* place_info: the facts of the place from the map data (never the AI's own memory); Gemini says them.
+     The line is marked so the chat shows the place's card once the talk is saved. */
+  async placeInfo(call) {
+    const q = String((call.args && call.args.place) || '').trim().slice(0, 200);
+    let card = null;
+    try {
+      const at = typeof hereNow === 'function' ? hereNow() : null;
+      const r = await api('GET', `/api/place?q=${encodeURIComponent(q)}${at ? `&lat=${at[0]}&lon=${at[1]}` : ''}`);
+      card = r && r.place;
+    } catch { /* not found */ }
+    const facts = card ? {
+      found: true, name: card.name, kind: card.kind_kk || card.kind_ru, city: card.city_kk, address: card.address || 'белгісіз',
+      phone: card.phone || 'белгісіз', hours: card.hours_kk || 'белгісіз',
+      distance_m: card.dist == null ? 'белгісіз (орны анықталмаған)' : card.dist,
+    } : { found: false, note: 'Картада табылмады. Мекенжайды ойдан айтпа.' };
+    if (card) this.add('ai', ` [ОРЫН: ${q}]`);
+    try {
+      this.ws.send(JSON.stringify({ toolResponse: { functionResponses: [{ id: call.id, name: call.name, response: facts }] } }));
+    } catch { /* closed */ }
+  },
+
   async openWay() {
     const place = this.goTo, sos = this.goSos;
     if (!place && !sos) return;
@@ -235,10 +268,9 @@ const Live = {
   },
 };
 
+const FALLBACK_WORDS = 'Қарапайым режимде сөйлесеміз: сөйлеңіз, тоқтаған кезде жіберемін, жауабын оқып беремін.';
 function liveUi() {
-  const b = $('#v-live');
-  b.setAttribute('aria-pressed', String(Live.on));
-  $('#v-live-lbl').textContent = Live.on ? 'Сөйлесуді аяқтау' : 'Тікелей сөйлесу';
+  talkButtonUi();
   $('#v-chat').disabled = Live.on;
   const talk = $('#v-talk');
   talk.classList.toggle('live', Live.on);
@@ -249,7 +281,7 @@ function liveUi() {
   talk.setAttribute('aria-label', 'Тікелей сөйлесу жүріп жатыр. Аяқтау үшін басыңыз');
 }
 
-$('#v-live').onclick = () => (Live.on ? Live.stop() : Live.start());
+$('#v-live').onclick = () => (Live.on ? Live.stop() : Talk.on ? Talk.stop() : Live.start());
 // The big button ends a live conversation too.
 $('#v-talk').addEventListener('click', (e) => {
   if (!Live.on) return;

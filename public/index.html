@@ -111,10 +111,10 @@
           <button id="v-repeat" class="btn big"><svg class="i" aria-hidden="true"><use href="/icons.svg#repeat"/></svg>Қайталау</button>
         </div>
         <button id="v-sos" class="btn big danger"><svg class="i" aria-hidden="true"><use href="/icons.svg#phone"/></svg>Жедел көмек: 112, 103, 102</button>
-        <!-- Hands-free: it listens, sends when the person stops talking, reads the answer, listens again. -->
-        <!-- Live: Gemini listens and speaks directly, like a phone call with the AI. -->
-        <button id="v-live" class="btn big v-chat" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="/icons.svg#headset"/></svg><span id="v-live-lbl">Тікелей сөйлесу</span></button>
-        <button id="v-chat" class="btn big v-chat" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="/icons.svg#wave"/></svg><span id="v-chat-lbl">Қолсыз сөйлесу</span></button>
+        <!-- One «Сөйлесу» button: a live conversation with Gemini (it hears and speaks at once, like a phone call);
+             when that cannot start, it goes on hands-free by itself (listens, sends when the person stops, reads the answer). -->
+        <button id="v-live" class="btn big v-chat" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="/icons.svg#headset"/></svg><span id="v-live-lbl">Сөйлесу</span></button>
+        <button id="v-chat" class="btn big v-chat" aria-pressed="false" hidden><svg class="i" aria-hidden="true"><use href="/icons.svg#wave"/></svg><span id="v-chat-lbl">Қолсыз сөйлесу</span></button>
       </div>
 
       <div id="messages" class="messages" role="log" aria-live="polite" aria-label="Хабарламалар"></div>
